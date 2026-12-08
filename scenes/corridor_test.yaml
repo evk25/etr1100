@@ -1,0 +1,28 @@
+name: "90-Deg Turn & Ultrasonic Corridor"
+arena:
+  width: 1.6          # meters (X: -0.80 to +0.80)
+  depth: 1.2          # meters (Y: -0.60 to +0.60)
+  wall_height: 0.14   # meters (Z)
+robot_start:
+  x: -0.55
+  y: -0.30
+  yaw_deg: 0
+walls:
+  # Perimeter walls
+  - { start: [-0.80, -0.60], end: [0.80, -0.60] }
+  - { start: [0.80, -0.60], end: [0.80, 0.60] }
+  - { start: [0.80, 0.60], end: [-0.80, 0.60] }
+  - { start: [-0.80, 0.60], end: [-0.80, -0.60] }
+  # L-shaped interior corridor walls (0.60 m wide corridor along y=-0.30 then x=+0.50)
+  - { start: [-0.80, 0.00], end: [0.20, 0.00] }
+  - { start: [0.20, 0.00], end: [0.20, 0.60] }
+obstacles: []
+lines:
+  # 90-degree reference tape line to validate TURN 90 and FORWARD < 15 cm wall stop
+  - id: "corridor_ref"
+    closed: false
+    width: 0.025      # 25 mm black electrical tape
+    points:
+      - [-0.55, -0.30]
+      - [0.50, -0.30]
+      - [0.50, 0.35]

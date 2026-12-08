@@ -1,0 +1,44 @@
+name: "Line Track & Walls"
+arena:
+  width: 1.8          # meters (X: -0.90 to +0.90)
+  depth: 1.2          # meters (Y: -0.60 to +0.60)
+  wall_height: 0.12   # meters (Z)
+robot_start:
+  x: -0.45
+  y: -0.28
+  yaw_deg: 0
+walls:
+  - { start: [-0.90, -0.60], end: [0.90, -0.60] }
+  - { start: [0.90, -0.60], end: [0.90, 0.60] }
+  - { start: [0.90, 0.60], end: [-0.90, 0.60] }
+  - { start: [-0.90, 0.60], end: [-0.90, -0.60] }
+obstacles:
+  # Placed off-track in the center; drag onto the tape loop to test ultrasonic stopping
+  - { id: "obstacle1", x: 0.0, y: 0.0, width: 0.14, depth: 0.14, height: 0.10, yaw_deg: 15 }
+lines:
+  - id: "track"
+    closed: true
+    width: 0.028      # 28 mm black electrical tape stadium loop
+    points:
+      - [-0.450, -0.280]
+      - [0.450, -0.280]
+      - [0.537, -0.266]
+      - [0.615, -0.227]
+      - [0.677, -0.165]
+      - [0.716, -0.087]
+      - [0.730, 0.000]
+      - [0.716, 0.087]
+      - [0.677, 0.165]
+      - [0.615, 0.227]
+      - [0.537, 0.266]
+      - [0.450, 0.280]
+      - [-0.450, 0.280]
+      - [-0.537, 0.266]
+      - [-0.615, 0.227]
+      - [-0.677, 0.165]
+      - [-0.716, 0.087]
+      - [-0.730, 0.000]
+      - [-0.716, -0.087]
+      - [-0.677, -0.165]
+      - [-0.615, -0.227]
+      - [-0.537, -0.266]

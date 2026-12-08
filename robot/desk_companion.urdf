@@ -1,0 +1,302 @@
+<?xml version="1.0"?>
+<robot name="desk_companion">
+  <!--
+    Desk Companion Differential-Drive Robot URDF
+    Frame convention: standard ROS URDF (meters, Z-up, X-forward, Y-left).
+    Wheel diameter: 0.074 m (radius 0.037 m), wheelbase: 0.116 m (+/-0.058 m).
+    To swap any primitive visual for a CAD mesh exported in millimeters,
+    place the .stl file in robot/meshes/ and replace the primitive <geometry>
+    with: <mesh filename="meshes/<part>.stl" scale="0.001 0.001 0.001"/>
+  -->
+
+  <link name="base_link">
+    <!--
+      CAD mesh swap:
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="meshes/base_chassis.stl" scale="0.001 0.001 0.001"/>
+        </geometry>
+        <material name="chassis_mat">
+          <color rgba="0.18 0.20 0.24 1.0"/>
+        </material>
+      </visual>
+    -->
+
+    <!-- Cylindrical lower chassis puck -->
+    <visual name="lower_chassis_puck">
+      <origin xyz="0 0 0.026" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.052" length="0.024"/>
+      </geometry>
+      <material name="chassis_puck_mat">
+        <color rgba="0.18 0.20 0.24 1.0"/>
+      </material>
+    </visual>
+
+    <!-- Underside caster / stabilizer nub -->
+    <visual name="caster_nub">
+      <origin xyz="0 0 0.008" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.014" length="0.012"/>
+      </geometry>
+      <material name="caster_mat">
+        <color rgba="0.65 0.68 0.72 1.0"/>
+      </material>
+    </visual>
+
+    <!-- Upper rectangular electronics deck -->
+    <visual name="electronics_deck">
+      <origin xyz="0 0 0.046" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.088 0.088 0.020"/>
+      </geometry>
+      <material name="electronics_deck_mat">
+        <color rgba="0.24 0.27 0.32 1.0"/>
+      </material>
+    </visual>
+
+    <!-- Rear stepped deck accent -->
+    <visual name="rear_stepped_accent">
+      <origin xyz="-0.022 0 0.056" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.036 0.072 0.012"/>
+      </geometry>
+      <material name="rear_accent_mat">
+        <color rgba="0.12 0.14 0.17 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <!-- Translucent RGB top plate (clickable PET / TOUCH button) -->
+  <joint name="top_plate_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="top_plate_link"/>
+    <origin xyz="0.004 0 0.059" rpy="0 0 0"/>
+  </joint>
+
+  <link name="top_plate_link">
+    <!--
+      CAD mesh swap:
+      <geometry>
+        <mesh filename="meshes/top_plate.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+    -->
+    <visual name="top_plate_visual">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.082 0.082 0.006"/>
+      </geometry>
+      <material name="top_plate_mat">
+        <color rgba="0.2 0.9 0.4 0.72"/>
+      </material>
+    </visual>
+  </link>
+
+  <!-- Left drive wheel -->
+  <joint name="left_wheel_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="left_wheel_link"/>
+    <origin xyz="0 0.058 0.037" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="left_wheel_link">
+    <!--
+      CAD mesh swap:
+      <geometry>
+        <mesh filename="meshes/wheel.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+    -->
+    <visual name="left_wheel_tire">
+      <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+      <geometry>
+        <cylinder radius="0.037" length="0.009"/>
+      </geometry>
+      <material name="left_wheel_rubber_mat">
+        <color rgba="0.10 0.10 0.12 1.0"/>
+      </material>
+    </visual>
+    <!-- Spoke / hub bar to make wheel rotation clearly visible -->
+    <visual name="left_wheel_spoke">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.056 0.011 0.006"/>
+      </geometry>
+      <material name="left_wheel_hub_mat">
+        <color rgba="0.72 0.75 0.80 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <!-- Right drive wheel -->
+  <joint name="right_wheel_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="right_wheel_link"/>
+    <origin xyz="0 -0.058 0.037" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="right_wheel_link">
+    <!--
+      CAD mesh swap:
+      <geometry>
+        <mesh filename="meshes/wheel.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+    -->
+    <visual name="right_wheel_tire">
+      <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+      <geometry>
+        <cylinder radius="0.037" length="0.009"/>
+      </geometry>
+      <material name="right_wheel_rubber_mat">
+        <color rgba="0.10 0.10 0.12 1.0"/>
+      </material>
+    </visual>
+    <!-- Spoke / hub bar to make wheel rotation clearly visible -->
+    <visual name="right_wheel_spoke">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.056 0.011 0.006"/>
+      </geometry>
+      <material name="right_wheel_hub_mat">
+        <color rgba="0.72 0.75 0.80 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <!-- Front HC-SR04 ultrasonic sensor assembly -->
+  <joint name="ultrasonic_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="ultrasonic_link"/>
+    <origin xyz="0.068 0 0.036" rpy="0 0 0"/>
+  </joint>
+
+  <link name="ultrasonic_link">
+    <!--
+      CAD mesh swap:
+      <geometry>
+        <mesh filename="meshes/ultrasonic_mount.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+    -->
+    <!-- T-bracket mounting stem -->
+    <visual name="ultrasonic_t_stem">
+      <origin xyz="-0.014 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.028 0.018 0.018"/>
+      </geometry>
+      <material name="ultrasonic_bracket_mat">
+        <color rgba="0.22 0.25 0.30 1.0"/>
+      </material>
+    </visual>
+    <!-- HC-SR04 PCB -->
+    <visual name="hcsr04_board">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.008 0.048 0.020"/>
+      </geometry>
+      <material name="hcsr04_pcb_mat">
+        <color rgba="0.08 0.28 0.68 1.0"/>
+      </material>
+    </visual>
+    <!-- Left forward-facing transducer barrel -->
+    <visual name="hcsr04_transducer_left">
+      <origin xyz="0.006 0.013 0" rpy="0 1.5707963 0"/>
+      <geometry>
+        <cylinder radius="0.008" length="0.012"/>
+      </geometry>
+      <material name="hcsr04_transducer_l_mat">
+        <color rgba="0.78 0.80 0.84 1.0"/>
+      </material>
+    </visual>
+    <!-- Right forward-facing transducer barrel -->
+    <visual name="hcsr04_transducer_right">
+      <origin xyz="0.006 -0.013 0" rpy="0 1.5707963 0"/>
+      <geometry>
+        <cylinder radius="0.008" length="0.012"/>
+      </geometry>
+      <material name="hcsr04_transducer_r_mat">
+        <color rgba="0.78 0.80 0.84 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <!-- Under-front 3-channel IR line sensor array -->
+  <joint name="line_array_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="line_array_link"/>
+    <origin xyz="0.056 0 0.011" rpy="0 0 0"/>
+  </joint>
+
+  <link name="line_array_link">
+    <!--
+      CAD mesh swap:
+      <geometry>
+        <mesh filename="meshes/line_array.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+    -->
+    <visual name="line_array_bar">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.014 0.052 0.008"/>
+      </geometry>
+      <material name="line_array_mat">
+        <color rgba="0.10 0.35 0.22 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="ir_left_joint" type="fixed">
+    <parent link="line_array_link"/>
+    <child link="ir_left_link"/>
+    <origin xyz="0 0.018 -0.004" rpy="0 0 0"/>
+  </joint>
+
+  <link name="ir_left_link">
+    <visual name="ir_left_diode">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.005 0.005 0.003"/>
+      </geometry>
+      <material name="ir_left_mat">
+        <color rgba="0.05 0.05 0.07 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="ir_center_joint" type="fixed">
+    <parent link="line_array_link"/>
+    <child link="ir_center_link"/>
+    <origin xyz="0 0 -0.004" rpy="0 0 0"/>
+  </joint>
+
+  <link name="ir_center_link">
+    <visual name="ir_center_diode">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.005 0.005 0.003"/>
+      </geometry>
+      <material name="ir_center_mat">
+        <color rgba="0.05 0.05 0.07 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="ir_right_joint" type="fixed">
+    <parent link="line_array_link"/>
+    <child link="ir_right_link"/>
+    <origin xyz="0 -0.018 -0.004" rpy="0 0 0"/>
+  </joint>
+
+  <link name="ir_right_link">
+    <visual name="ir_right_diode">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.005 0.005 0.003"/>
+      </geometry>
+      <material name="ir_right_mat">
+        <color rgba="0.05 0.05 0.07 1.0"/>
+      </material>
+    </visual>
+  </link>
+</robot>

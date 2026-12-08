@@ -1,0 +1,26 @@
+name: "Desk Roam & Avoidance"
+arena:
+  width: 1.5          # meters (X: -0.75 to +0.75)
+  depth: 1.0          # meters (Y: -0.50 to +0.50)
+  wall_height: 0.10   # meters (Z)
+robot_start:
+  x: -0.35
+  y: 0.0
+  yaw_deg: 0
+walls:
+  - { start: [-0.75, -0.50], end: [0.75, -0.50] }
+  - { start: [0.75, -0.50], end: [0.75, 0.50] }
+  - { start: [0.75, 0.50], end: [-0.75, 0.50] }
+  - { start: [-0.75, 0.50], end: [-0.75, -0.50] }
+obstacles:
+  - { id: "desk_box1", x: 0.15, y: 0.18, width: 0.16, depth: 0.14, height: 0.10, yaw_deg: 20 }
+  - { id: "desk_box2", x: 0.25, y: -0.20, width: 0.18, depth: 0.12, height: 0.09, yaw_deg: -15 }
+lines:
+  - id: "desk_boundary"
+    closed: true
+    width: 0.025      # 25 mm rectangular desk-edge boundary tape
+    points:
+      - [-0.60, -0.36]
+      - [0.60, -0.36]
+      - [0.60, 0.36]
+      - [-0.60, 0.36]
