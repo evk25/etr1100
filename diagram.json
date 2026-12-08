@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "author": "Team 2 (Desk Companion + Case 2 Safety, No OLED / No IMU, N20 PWM)",
+  "author": "Team 2 (Desk Companion — Physical Hardware Schematic Only)",
   "editor": "wokwi",
   "parts": [
     {
@@ -15,7 +15,7 @@
       "id": "rgb_led",
       "top": -18,
       "left": 205.4,
-      "attrs": { "common": "cathode", "label": "STATUS RGB LED" }
+      "attrs": { "common": "cathode", "label": "TOP PLATE RGB" }
     },
     {
       "type": "wokwi-resistor",
@@ -72,158 +72,103 @@
     },
     {
       "type": "wokwi-slide-switch",
-      "id": "line_sw",
-      "top": -130,
-      "left": 75,
-      "attrs": { "label": "LINE SENSOR" }
+      "id": "line_sw_l",
+      "top": -135,
+      "left": 45,
+      "attrs": { "label": "IR L (35)" }
     },
     {
-      "type": "wokwi-potentiometer",
-      "id": "batt_pot",
-      "top": 125,
-      "left": -115,
-      "attrs": { "label": "BATTERY SIM", "value": "651" }
+      "type": "wokwi-slide-switch",
+      "id": "line_sw",
+      "top": -135,
+      "left": 90,
+      "attrs": { "label": "IR C (32)" }
+    },
+    {
+      "type": "wokwi-slide-switch",
+      "id": "line_sw_r",
+      "top": -135,
+      "left": 135,
+      "attrs": { "label": "IR R (39)" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_batt_top",
+      "top": 120,
+      "left": -125,
+      "rotate": 90,
+      "attrs": { "value": "10000" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_batt_bot",
+      "top": 175,
+      "left": -125,
+      "rotate": 90,
+      "attrs": { "value": "6800" }
     },
     {
       "type": "wokwi-buzzer",
       "id": "bz1",
       "top": -122.4,
-      "left": 184.2,
+      "left": 215,
       "attrs": { "volume": "0.5" }
     },
     {
       "type": "wokwi-hc-sr04",
       "id": "ultrasonic1",
       "top": -132.9,
-      "left": -42.5,
+      "left": -65,
       "attrs": { "distance": "49" }
     },
     {
       "type": "wokwi-led",
       "id": "mot_lf",
-      "top": 220,
-      "left": -180,
-      "attrs": { "color": "green", "label": "L_N20 FWD (AIN1)" }
+      "top": 225,
+      "left": -120,
+      "attrs": { "color": "green", "label": "L_N20 AIN1" }
     },
     {
       "type": "wokwi-led",
       "id": "mot_lr",
-      "top": 220,
-      "left": -110,
-      "attrs": { "color": "yellow", "label": "L_N20 REV (AIN2)" }
+      "top": 225,
+      "left": -55,
+      "attrs": { "color": "yellow", "label": "L_N20 AIN2" }
     },
     {
       "type": "wokwi-led",
       "id": "mot_rf",
-      "top": 220,
-      "left": 110,
-      "attrs": { "color": "green", "label": "R_N20 FWD (BIN1)" }
+      "top": 225,
+      "left": 55,
+      "attrs": { "color": "green", "label": "R_N20 BIN1" }
     },
     {
       "type": "wokwi-led",
       "id": "mot_rr",
-      "top": 220,
-      "left": 180,
-      "attrs": { "color": "yellow", "label": "R_N20 REV (BIN2)" }
-    },
-    {
-      "type": "wokwi-servo",
-      "id": "heading_servo",
-      "top": 120,
-      "left": 215,
-      "attrs": { "horn": "single", "label": "HEADING INDICATOR" }
-    },
-    {
-      "type": "wokwi-led",
-      "id": "line_led",
-      "top": -145,
-      "left": 125,
-      "attrs": { "color": "purple", "label": "LINE DETECTED" }
-    },
-    {
-      "type": "wokwi-resistor",
-      "id": "r_line",
-      "top": -90,
-      "left": 125,
-      "rotate": 90,
-      "attrs": { "value": "220" }
-    },
-    {
-      "type": "wokwi-a4988",
-      "id": "drv_l",
-      "top": 300,
-      "left": -220,
-      "attrs": {}
-    },
-    {
-      "type": "wokwi-stepper-motor",
-      "id": "wheel_l",
-      "top": 270,
-      "left": -430,
-      "attrs": { "display": "angle" }
-    },
-    {
-      "type": "wokwi-a4988",
-      "id": "drv_r",
-      "top": 300,
-      "left": 220,
-      "attrs": {}
-    },
-    {
-      "type": "wokwi-stepper-motor",
-      "id": "wheel_r",
-      "top": 270,
-      "left": 320,
-      "attrs": { "display": "angle" }
+      "top": 225,
+      "left": 120,
+      "attrs": { "color": "yellow", "label": "R_N20 BIN2" }
     },
     {
       "type": "wokwi-text",
-      "id": "lbl_line",
-      "top": -175,
-      "left": 60,
-      "attrs": { "text": "LINE FOLLOWER (0=Safe, 1=Line)" }
+      "id": "lbl_ir",
+      "top": -170,
+      "left": 45,
+      "attrs": { "text": "3-CH IR ARRAY (L/C/R)" }
     },
     {
       "type": "wokwi-text",
-      "id": "lbl_wheel_l",
-      "top": 460,
-      "left": -390,
-      "attrs": { "text": "LEFT WHEEL" }
-    },
-    {
-      "type": "wokwi-text",
-      "id": "lbl_wheel_r",
-      "top": 460,
-      "left": 355,
-      "attrs": { "text": "RIGHT WHEEL" }
-    },
-    {
-      "type": "wokwi-text",
-      "id": "lbl_heading",
+      "id": "lbl_batt_div",
       "top": 95,
-      "left": 235,
-      "attrs": { "text": "HEADING INDICATOR" }
+      "left": -185,
+      "attrs": { "text": "1S BATT DIVIDER (GPIO 34)" }
     },
     {
       "type": "wokwi-text",
-      "id": "lbl_batt",
-      "top": 205,
-      "left": -130,
-      "attrs": { "text": "BATTERY SIM" }
-    },
-    {
-      "type": "wokwi-tm1637-7segment",
-      "id": "batt_disp",
-      "top": 135,
-      "left": -320,
-      "attrs": { "color": "green" }
-    },
-    {
-      "type": "wokwi-text",
-      "id": "lbl_batt_disp",
-      "top": 105,
-      "left": -330,
-      "attrs": { "text": "BATT VOLTAGE (SIM ONLY)" }
+      "id": "lbl_drv",
+      "top": 270,
+      "left": -95,
+      "attrs": { "text": "DRV8833 N20 PWM CHANNELS" }
     }
   ],
   "connections": [
@@ -244,12 +189,19 @@
     [ "btn_estop:2.r", "esp:26", "red", [ "h20", "v155" ] ],
     [ "btn_touch:1.l", "esp:GND.1", "black", [ "h-15", "v190" ] ],
     [ "btn_touch:2.r", "esp:4", "blue", [ "h25", "v205" ] ],
+    [ "line_sw_l:1", "esp:GND.2", "black", [ "v20" ] ],
+    [ "line_sw_l:2", "esp:35", "purple", [ "v125", "h-65" ] ],
+    [ "line_sw_l:3", "esp:3V3", "red", [ "v95", "h-85" ] ],
     [ "line_sw:1", "esp:GND.2", "black", [ "v20", "h30" ] ],
     [ "line_sw:2", "esp:32", "purple", [ "v140", "h-95" ] ],
     [ "line_sw:3", "esp:3V3", "red", [ "v110", "h-115" ] ],
-    [ "batt_pot:GND", "esp:GND.1", "black", [ "v10", "h40" ] ],
-    [ "batt_pot:SIG", "esp:34", "orange", [ "v-45", "h55" ] ],
-    [ "batt_pot:VCC", "esp:3V3", "red", [ "v-65", "h45" ] ],
+    [ "line_sw_r:1", "esp:GND.2", "black", [ "v20" ] ],
+    [ "line_sw_r:2", "esp:39", "purple", [ "v155", "h-135" ] ],
+    [ "line_sw_r:3", "esp:3V3", "red", [ "v120", "h-155" ] ],
+    [ "r_batt_top:1", "esp:5V", "red", [ "v0" ] ],
+    [ "r_batt_top:2", "esp:34", "orange", [ "v0" ] ],
+    [ "r_batt_bot:1", "esp:34", "orange", [ "v0" ] ],
+    [ "r_batt_bot:2", "esp:GND.1", "black", [ "v0" ] ],
     [ "esp:15", "bz1:2", "orange", [ "v0", "h72.04", "v-192", "h38.4" ] ],
     [ "bz1:1", "esp:GND.2", "gray", [ "v9.6", "h-48", "v57.6" ] ],
     [ "ultrasonic1:VCC", "esp:5V", "red", [ "v19.2", "h-57.6", "v192" ] ],
@@ -263,39 +215,7 @@
     [ "esp:19", "mot_rf:A", "green", [ "v120" ] ],
     [ "mot_rf:C", "esp:GND.2", "black", [ "v20" ] ],
     [ "esp:18", "mot_rr:A", "yellow", [ "v120" ] ],
-    [ "mot_rr:C", "esp:GND.2", "black", [ "v20" ] ],
-    [ "esp:23", "heading_servo:PWM", "orange", [ "h40" ] ],
-    [ "esp:5V", "heading_servo:V+", "red", [ "v15", "h120" ] ],
-    [ "esp:GND.2", "heading_servo:GND", "black", [ "h40" ] ],
-    [ "line_sw:2", "line_led:A", "purple", [ "v0" ] ],
-    [ "line_led:C", "r_line:1", "purple", [ "v0" ] ],
-    [ "r_line:2", "esp:GND.2", "black", [ "v0" ] ],
-    [ "drv_l:1B", "wheel_l:B-", "black", [ "v0" ] ],
-    [ "drv_l:1A", "wheel_l:B+", "green", [ "v0" ] ],
-    [ "drv_l:2A", "wheel_l:A+", "blue", [ "v0" ] ],
-    [ "drv_l:2B", "wheel_l:A-", "red", [ "v0" ] ],
-    [ "drv_l:SLEEP", "drv_l:RESET", "green", [ "h-10" ] ],
-    [ "drv_l:STEP", "esp:21", "orange", [ "h0" ] ],
-    [ "drv_l:DIR", "esp:22", "violet", [ "h0" ] ],
-    [ "drv_l:VDD", "esp:5V", "red", [ "h0" ] ],
-    [ "drv_l:VMOT", "esp:5V", "red", [ "h0" ] ],
-    [ "drv_l:GND.1", "esp:GND.1", "black", [ "h0" ] ],
-    [ "drv_l:GND.2", "esp:GND.1", "black", [ "h0" ] ],
-    [ "drv_r:1B", "wheel_r:B-", "black", [ "v0" ] ],
-    [ "drv_r:1A", "wheel_r:B+", "green", [ "v0" ] ],
-    [ "drv_r:2A", "wheel_r:A+", "blue", [ "v0" ] ],
-    [ "drv_r:2B", "wheel_r:A-", "red", [ "v0" ] ],
-    [ "drv_r:SLEEP", "drv_r:RESET", "green", [ "h-10" ] ],
-    [ "drv_r:STEP", "esp:21", "orange", [ "h0" ] ],
-    [ "drv_r:DIR", "esp:2", "violet", [ "h0" ] ],
-    [ "drv_r:VDD", "esp:5V", "red", [ "h0" ] ],
-    [ "drv_r:VMOT", "esp:5V", "red", [ "h0" ] ],
-    [ "drv_r:GND.1", "esp:GND.2", "black", [ "h0" ] ],
-    [ "drv_r:GND.2", "esp:GND.2", "black", [ "h0" ] ],
-    [ "batt_disp:CLK", "esp:16", "cyan", [ "h0" ] ],
-    [ "batt_disp:DIO", "esp:0", "green", [ "h0" ] ],
-    [ "batt_disp:VCC", "esp:5V", "red", [ "h0" ] ],
-    [ "batt_disp:GND", "esp:GND.2", "black", [ "h0" ] ]
+    [ "mot_rr:C", "esp:GND.2", "black", [ "v20" ] ]
   ],
   "dependencies": {}
 }

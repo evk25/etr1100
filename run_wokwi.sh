@@ -3,10 +3,15 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-echo "Uploading main.py and src/ to Wokwi (localhost:4000)..."
+echo "Uploading main.py and src/*.py to Wokwi (localhost:4000)..."
 .venv/bin/mpremote connect port:rfc2217://localhost:4000 \
+  exec "import os
+try:
+    os.mkdir('src')
+except OSError:
+    pass" + \
   fs cp main.py : + \
-  fs cp -r src :
+  fs cp src/*.py :src/
 
 echo "Soft-rebooting ESP32 to start main.py..."
 .venv/bin/python -c '
