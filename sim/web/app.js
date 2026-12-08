@@ -266,11 +266,11 @@ threeScene.fog = new THREE.Fog(0xf4f5f7, 4.5, 11);
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.02, 25);
 camera.position.set(0.65, 0.92, 1.05);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.04;
 el.viewport.appendChild(renderer.domElement);
@@ -290,7 +290,7 @@ threeScene.add(hemiLight);
 const keyLight = new THREE.DirectionalLight(0xffffff, 1.05);
 keyLight.position.set(1.4, 2.8, 1.3);
 keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.mapSize.set(1024, 1024);
 keyLight.shadow.camera.near = 0.4;
 keyLight.shadow.camera.far = 7.0;
 keyLight.shadow.camera.left = -1.6;
@@ -304,14 +304,13 @@ const fillLight = new THREE.DirectionalLight(0xeef2ff, 0.35);
 fillLight.position.set(-1.3, 1.5, -1.1);
 threeScene.add(fillLight);
 
-// Subtle studio infinity floor outside arena
+// Subtle studio infinity floor outside arena (unlit, zero shadow/PBR overhead)
 const outerGround = new THREE.Mesh(
   new THREE.PlaneGeometry(18, 18),
-  new THREE.MeshStandardMaterial({ color: 0xf4f5f7, roughness: 0.98, metalness: 0 })
+  new THREE.MeshBasicMaterial({ color: 0xf4f5f7 })
 );
 outerGround.rotation.x = -Math.PI / 2;
 outerGround.position.y = -0.0015;
-outerGround.receiveShadow = true;
 threeScene.add(outerGround);
 
 // Dynamic groups
@@ -348,10 +347,10 @@ function buildArena(sceneData) {
   const arenaD = sceneData?.arena?.depth || 1.2;
   const wallH = sceneData?.arena?.wall_height || 0.12;
 
-  // Matte white arena floor
+  // Matte white arena floor (MeshLambertMaterial is ~3x faster in Firefox WebGL)
   const floor = new THREE.Mesh(
     new THREE.BoxGeometry(arenaW, 0.008, arenaD),
-    new THREE.MeshStandardMaterial({ color: 0xfcfcfd, roughness: 0.92, metalness: 0.0 })
+    new THREE.MeshLambertMaterial({ color: 0xfcfcfd })
   );
   floor.position.set(0, -0.004, 0);
   floor.receiveShadow = true;
@@ -365,12 +364,8 @@ function buildArena(sceneData) {
   grid.scale.set(arenaW / gridSpan, 1, arenaD / gridSpan);
   arenaGroup.add(grid);
 
-  // Crisp black electrical tape strips raised 0.001 m above floor
-  const tapeMat = new THREE.MeshStandardMaterial({
-    color: 0x16181d,
-    roughness: 0.78,
-    metalness: 0.02,
-  });
+  // Crisp black electrical tape strips (unlit MeshBasicMaterial + shared cap geometry)
+  const tapeMat = new THREE.MeshBasicMaterial({ color: 0x16181d });
 
   for (const line of sceneData?.lines || []) {
     const pts = line.points || [];
@@ -391,28 +386,20 @@ function buildArena(sceneData) {
       const my = (a[1] + b[1]) * 0.5;
       strip.position.set(mx, 0.001, -my);
       strip.rotation.y = Math.atan2(dy, dx);
-      strip.receiveShadow = true;
       arenaGroup.add(strip);
     }
 
-    // Round corner caps for seamless tape joints
+    // Round corner caps sharing a single geometry for seamless tape joints
+    const capGeo = new THREE.CylinderGeometry(width * 0.5, width * 0.5, 0.0012, 12);
     for (const p of pts) {
-      const cap = new THREE.Mesh(
-        new THREE.CylinderGeometry(width * 0.5, width * 0.5, 0.0012, 16),
-        tapeMat
-      );
+      const cap = new THREE.Mesh(capGeo, tapeMat);
       cap.position.set(p[0], 0.001, -p[1]);
-      cap.receiveShadow = true;
       arenaGroup.add(cap);
     }
   }
 
   // Light-gray/white raised walls
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: 0xe7ebf1,
-    roughness: 0.6,
-    metalness: 0.04,
-  });
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0xe7ebf1 });
   const wallThick = 0.014;
 
   for (const wall of sceneData?.walls || []) {
@@ -535,13 +522,17 @@ overlayGroup.add(velocityArrow);
 
 const tmpVecA = new THREE.Vector3();
 const tmpVecB = new THREE.Vector3();
+const tmpVecC = new THREE.Vector3();
+const IR_LINK_NAMES = ['ir_left_link', 'ir_center_link', 'ir_right_link'];
 
 function updateOverlays() {
+  robot.root.updateMatrixWorld(true);
+
   // 1. Ultrasonic 3-ray cone
   const showUs = el.togUs.checked;
   const usData = physics.lastUltrasonic;
   const isDanger = usData.distCm < 15.0;
-  const usOriginWorld = robot.getLinkWorldPosition('ultrasonic_link', tmpVecA);
+  const usOriginWorld = robot.getLinkWorldPosition('ultrasonic_link', tmpVecA, false);
   const startY = usOriginWorld ? usOriginWorld.y : usData.origin.z;
   const startX = usOriginWorld ? usOriginWorld.x : usData.origin.x;
   const startZ = usOriginWorld ? usOriginWorld.z : -usData.origin.y;
@@ -570,7 +561,6 @@ function updateOverlays() {
 
   // 2. Line sensor downward rays
   const showIr = el.togIr.checked;
-  const irLinkNames = ['ir_left_link', 'ir_center_link', 'ir_right_link'];
   const irPositions = physics.lastIR.positions;
 
   for (let i = 0; i < 3; i++) {
@@ -582,7 +572,7 @@ function updateOverlays() {
       dot.visible = false;
       continue;
     }
-    const worldOrigin = robot.getLinkWorldPosition(irLinkNames[i], tmpVecB);
+    const worldOrigin = robot.getLinkWorldPosition(IR_LINK_NAMES[i], tmpVecB, false);
     const ox = worldOrigin ? worldOrigin.x : p.x;
     const oy = worldOrigin ? Math.max(0.012, worldOrigin.y) : Math.max(0.012, p.z);
     const oz = worldOrigin ? worldOrigin.z : -p.y;
@@ -603,7 +593,8 @@ function updateOverlays() {
   if (el.togHeading.checked) {
     headingArrow.visible = true;
     headingArrow.position.set(physics.x, 0.088, -physics.y);
-    headingArrow.setDirection(new THREE.Vector3(Math.cos(physics.yaw), 0, -Math.sin(physics.yaw)));
+    tmpVecC.set(Math.cos(physics.yaw), 0, -Math.sin(physics.yaw));
+    headingArrow.setDirection(tmpVecC);
   } else {
     headingArrow.visible = false;
   }
@@ -613,24 +604,23 @@ function updateOverlays() {
   if (el.togVelocity.checked && speed > 0.005) {
     velocityArrow.visible = true;
     velocityArrow.position.set(physics.x, 0.098, -physics.y);
-    const dir = new THREE.Vector3(physics.vx, 0, -physics.vy).normalize();
-    velocityArrow.setDirection(dir);
+    tmpVecC.set(physics.vx, 0, -physics.vy).normalize();
+    velocityArrow.setDirection(tmpVecC);
     velocityArrow.setLength(Math.min(0.45, Math.max(0.05, speed * 0.75)), 0.028, 0.018);
   } else {
     velocityArrow.visible = false;
   }
 
-  // 5. Floating 3D-projected State Badge
+  // 5. Floating 3D-projected State Badge (GPU-composited translate3d, zero CSS layout reflow)
   if (el.togBadge.checked) {
     tmpVecA.set(physics.x, 0.165, -physics.y);
     tmpVecA.project(camera);
     if (tmpVecA.z > 1) {
       el.robotBadge.classList.add('is-hidden');
     } else {
-      const sx = (tmpVecA.x * 0.5 + 0.5) * window.innerWidth;
-      const sy = (-tmpVecA.y * 0.5 + 0.5) * window.innerHeight;
-      el.robotBadge.style.left = `${sx}px`;
-      el.robotBadge.style.top = `${sy}px`;
+      const sx = Math.round((tmpVecA.x * 0.5 + 0.5) * window.innerWidth);
+      const sy = Math.round((-tmpVecA.y * 0.5 + 0.5) * window.innerHeight);
+      el.robotBadge.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
       el.robotBadge.classList.remove('is-hidden');
     }
   } else {
@@ -1124,9 +1114,12 @@ el.togNoise.addEventListener('change', () => {
 });
 
 // Battery override slider & lock button
+const ICON_LOCKED = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>';
+const ICON_UNLOCKED = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1"/></svg>';
 let battLocked = false;
 function updateBattLockUI() {
-  el.battLockBtn.textContent = battLocked ? 'Locked' : 'Auto';
+  el.battLockBtn.innerHTML = battLocked ? ICON_LOCKED : ICON_UNLOCKED;
+  el.battLockBtn.title = battLocked ? 'Manual voltage locked (click for auto drain)' : 'Auto drain (click to lock manual voltage)';
   el.battLockBtn.classList.toggle('is-locked', battLocked);
 }
 
@@ -1261,6 +1254,7 @@ function updateTelemetryUI(stateName) {
 // Main Animation Loop
 // ---------------------------------------------------------------------------
 let lastTime = performance.now();
+let lastUiUpdateMs = 0;
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -1306,7 +1300,10 @@ function animate(now) {
 
   controls.update();
   updateOverlays();
-  updateTelemetryUI(activeState);
+  if (now - lastUiUpdateMs >= 80) {
+    lastUiUpdateMs = now;
+    updateTelemetryUI(activeState);
+  }
   updatePlot(dt);
 
   renderer.render(threeScene, camera);
@@ -1316,6 +1313,7 @@ function animate(now) {
 // Boot Sequence
 // ---------------------------------------------------------------------------
 async function boot() {
+  physics.setNoiseEnabled(el.togNoise.checked);
   updateConnectionUI();
   await Promise.all([
     robot.load('/robot/desk_companion.urdf').then(() => {

@@ -58,6 +58,9 @@ export class URDFRobot {
     this.topPlateMeshes = [];
     this.topPlateMaterial = null;
     this.topPlateLight = null;
+    this._lastRgbKey = '';
+    this._tmpColorA = new THREE.Color();
+    this._tmpColorB = new THREE.Color(0xffffff);
 
     this.stlLoader = new STLLoader();
   }
@@ -308,11 +311,8 @@ export class URDFRobot {
   }
 
   _setupTopPlateGlow() {
-    const topLink = this.links.get('top_plate_link');
-    if (!topLink) return;
-    this.topPlateLight = new THREE.PointLight(0x22c55e, 0.35, 0.45, 2.0);
-    this.topPlateLight.position.set(0, 0, 0.035);
-    topLink.add(this.topPlateLight);
+    // Emissive material on top_plate_link handles status glow without an expensive dynamic PointLight pass.
+    this.topPlateLight = null;
   }
 
   _buildFallbackModel() {
@@ -424,38 +424,33 @@ export class URDFRobot {
     const nr = norm(r);
     const ng = norm(g);
     const nb = norm(b);
+    const key = `${nr.toFixed(2)},${ng.toFixed(2)},${nb.toFixed(2)}`;
+    if (key === this._lastRgbKey) return;
+    this._lastRgbKey = key;
     const isLit = nr + ng + nb > 0.05;
 
     if (this.topPlateMaterial) {
       if (isLit) {
-        const c = new THREE.Color(nr, ng, nb);
-        this.topPlateMaterial.color.copy(c).lerp(new THREE.Color(0xffffff), 0.45);
-        this.topPlateMaterial.emissive.copy(c);
-        this.topPlateMaterial.emissiveIntensity = 0.55;
+        this._tmpColorA.setRGB(nr, ng, nb);
+        this.topPlateMaterial.color.copy(this._tmpColorA).lerp(this._tmpColorB, 0.45);
+        this.topPlateMaterial.emissive.copy(this._tmpColorA);
+        this.topPlateMaterial.emissiveIntensity = 0.65;
       } else {
         this.topPlateMaterial.color.setHex(0xe2e8f0);
         this.topPlateMaterial.emissive.setHex(0x000000);
         this.topPlateMaterial.emissiveIntensity = 0.0;
       }
     }
-
-    if (this.topPlateLight) {
-      if (isLit) {
-        this.topPlateLight.color.setRGB(nr, ng, nb);
-        this.topPlateLight.intensity = 0.45;
-      } else {
-        this.topPlateLight.intensity = 0;
-      }
-    }
   }
 
   /**
    * Get link world position in Three.js Y-up coordinates.
+   * Pass updateMatrix=false if root.updateMatrixWorld(true) was already called this frame.
    */
-  getLinkWorldPosition(linkName, outVec = new THREE.Vector3()) {
+  getLinkWorldPosition(linkName, outVec = new THREE.Vector3(), updateMatrix = true) {
     const link = this.links.get(linkName);
     if (!link) return null;
-    this.root.updateMatrixWorld(true);
+    if (updateMatrix) this.root.updateMatrixWorld(true);
     return link.getWorldPosition(outVec);
   }
 

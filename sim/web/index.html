@@ -161,7 +161,9 @@
                 value="4.20"
                 title="Manual battery voltage override"
               />
-              <button id="batt-lock-btn" class="btn-mini" title="Lock/Unlock manual voltage override">Auto</button>
+              <button id="batt-lock-btn" class="btn-mini btn-icon" title="Auto drain (click to lock manual voltage)" aria-label="Toggle battery voltage lock">
+                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1"/></svg>
+              </button>
               <button id="charge-btn" class="btn-mini btn-mini-accent">Chg</button>
             </div>
             <div class="drain-row">
@@ -180,13 +182,13 @@
             <span class="section-label">Overlays &amp; Sim</span>
           </div>
           <div class="toggle-grid">
-            <label class="toggle-item"><input id="tog-us" type="checkbox" checked /><span>Ultrasonic</span></label>
-            <label class="toggle-item"><input id="tog-ir" type="checkbox" checked /><span>IR Rays</span></label>
-            <label class="toggle-item"><input id="tog-heading" type="checkbox" checked /><span>Heading</span></label>
+            <label class="toggle-item"><input id="tog-us" type="checkbox" /><span>Ultrasonic</span></label>
+            <label class="toggle-item"><input id="tog-ir" type="checkbox" /><span>IR Rays</span></label>
+            <label class="toggle-item"><input id="tog-heading" type="checkbox" /><span>Heading</span></label>
             <label class="toggle-item"><input id="tog-velocity" type="checkbox" /><span>Velocity</span></label>
-            <label class="toggle-item"><input id="tog-badge" type="checkbox" checked /><span>State Tag</span></label>
+            <label class="toggle-item"><input id="tog-badge" type="checkbox" /><span>State Tag</span></label>
             <label class="toggle-item"><input id="tog-audio" type="checkbox" checked /><span>WebAudio</span></label>
-            <label class="toggle-item"><input id="tog-noise" type="checkbox" /><span>Noise</span></label>
+            <label class="toggle-item"><input id="tog-noise" type="checkbox" checked /><span>Noise</span></label>
             <label class="toggle-item"><input id="tog-drag" type="checkbox" /><span>Drag Obs</span></label>
           </div>
         </section>
