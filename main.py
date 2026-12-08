@@ -22,6 +22,7 @@ from src.buzzer import Buzzer
 from src.motor import DCMotor
 from src.hcsr04 import HCSR04
 from src.servo import HeadingServo
+from src.tm1637 import TM1637
 
 try:
     import uselect
@@ -38,12 +39,15 @@ estop_pin = Pin(26, Pin.IN, Pin.PULL_UP)        # Discrete Instructor E-Stop (ac
 touch_pin = Pin(4, Pin.IN, Pin.PULL_UP)         # Discrete PET / TOUCH Button (active LOW)
 my_buzz = Buzzer(15)                            # Buzzer
 
-# N20 DC Gear Motors via DRV8833 (IN1, IN2 PWM pins)
-left_motor = DCMotor(13, 14)
-right_motor = DCMotor(19, 18)
+# N20 DC Gear Motors via DRV8833 (IN1, IN2 PWM pins) + Wokwi wheel visualizer STEP/DIR pins
+left_motor = DCMotor(13, 14, step_pin=21, dir_pin=22)
+right_motor = DCMotor(19, 18, step_pin=21, dir_pin=2)
 
 # Visual Heading Indicator Servo (GPIO 23, 0-180 deg, centered at 90 deg)
 heading_servo = HeadingServo(23, initial_angle=90.0)
+
+# Simulation-only 4-digit 7-segment battery voltage display (CLK=16, DIO=0)
+batt_display = TM1637(clk_pin=16, dio_pin=0)
 
 # Line Sensor (Digital OUT on GPIO 32: 0 = Safe Desk, 1 = Black Line / Edge)
 line_sensor = Pin(32, Pin.IN)
@@ -59,6 +63,8 @@ battery_adc.atten(ADC.ATTN_11DB)
 FULL_BATTERY_V = 4.2
 CRIT_BATTERY_V = 3.3
 LOW_BATTERY_V = 3.5
+BATTERY_DRAIN_PER_SEC = 0.08                    # Simulated voltage drop per second of motor runtime
+battery_drain_v = 0.0
 
 # --- MOTION & SAFETY CONSTANTS ---
 DEFAULT_DRIVE_DUTY = 700                        # PWM duty (0-1023) for N20 motors
@@ -92,7 +98,7 @@ def read_battery():
     """Returns (voltage_v, percentage, state_str) for a 1S LiPo via 1:2 divider."""
     raw = battery_adc.read()
     pin_v = (raw / 4095.0) * 3.3
-    batt_v = round(pin_v * 2.0, 2)
+    batt_v = round(max(0.0, (pin_v * 2.0) - battery_drain_v), 2)
     pct = int(((batt_v - CRIT_BATTERY_V) / (FULL_BATTERY_V - CRIT_BATTERY_V)) * 100)
     pct = max(0, min(100, pct))
     if batt_v < CRIT_BATTERY_V:
@@ -104,13 +110,24 @@ def read_battery():
     return batt_v, pct, state
 
 
+def update_battery_display():
+    batt_v, _, _ = read_battery()
+    batt_display.show_voltage(batt_v)
+
+
+def drain_battery(duration_ms):
+    global battery_drain_v
+    battery_drain_v += (duration_ms / 1000.0) * BATTERY_DRAIN_PER_SEC
+
+
 def format_battery_report():
     batt_v, pct, state = read_battery()
     return f"BATT:{batt_v:.2f}V ({pct}%) [{state}]"
 
 
 def alert_fault(reason, detail="", source="ROBOT"):
-    """Visual (red RGB LED), audio (buzzer), and serial fault alert."""
+    """Immediately stops motors, then triggers red RGB LED, buzzer, and serial fault alert."""
+    stop_motors()
     status_led.red()
     print(f"[FAULT][{source}] {reason} | {detail}")
     for _ in range(3):
@@ -207,13 +224,18 @@ def turn_degrees(target_deg, duty=TURN_DUTY):
             achieved = (elapsed_ms / MS_PER_DEGREE) * (1 if direction_right else -1)
             return (status, round(achieved, 2), elapsed_ms)
 
+        left_motor.pulse_step(steps=2)
         sleep(LOOP_TICK_MS / 1000.0)
         elapsed_ms += LOOP_TICK_MS
         tick += 1
+        drain_battery(LOOP_TICK_MS)
         progress = min(1.0, elapsed_ms / target_ms)
         heading_servo.set_angle(start_angle + progress * target_deg)
+        if tick % 10 == 0:
+            update_battery_display()
 
     stop_motors()
+    update_battery_display()
     status_led.green()
     achieved = (elapsed_ms / MS_PER_DEGREE) * (1 if direction_right else -1)
     my_buzz.beep_once()
@@ -263,11 +285,16 @@ def move_forward(duration_ms=DEFAULT_LINE_TIMEOUT_MS, duty=DEFAULT_DRIVE_DUTY, s
             status = "REACHED"
             break
 
+        left_motor.pulse_step(steps=2)
         sleep(LOOP_TICK_MS / 1000.0)
         elapsed_ms += LOOP_TICK_MS
         tick += 1
+        drain_battery(LOOP_TICK_MS)
+        if tick % 10 == 0:
+            update_battery_display()
 
     stop_motors()
+    update_battery_display()
     if stop_on_line and status != "REACHED":
         status = "NO_LINE"
         alert_fault("NO LINE", f"Ran {elapsed_ms}ms", source="PROGRAM")
@@ -326,6 +353,7 @@ def print_help():
     print("  HELP                     - Show this command list")
     print("  STATUS                   - Report battery, sensors, and system state")
     print("  BATTERY                  - Report battery voltage, %, and health")
+    print("  CHARGE                   - Reset simulated battery drain back to 100%")
     print("  TURN <deg>               - Differential N20 turn (e.g. TURN 90, TURN -90)")
     print("  FORWARD <ms>             - Drive straight for N ms with safety checks")
     print("  LINE [timeout_ms]        - Drive forward until line sensor triggers")
@@ -358,7 +386,13 @@ def handle_command(raw_line):
     elif cmd == "STATUS":
         print_status()
     elif cmd == "BATTERY":
+        update_battery_display()
         print(format_battery_report())
+    elif cmd == "CHARGE":
+        global battery_drain_v
+        battery_drain_v = 0.0
+        update_battery_display()
+        print(f"[INFO] Battery recharged | {format_battery_report()}")
     elif cmd == "PET":
         react_to_pet()
     elif cmd == "ROAM":
@@ -405,6 +439,7 @@ def poll_serial_command():
 
 # --- STARTUP & MAIN LOOP ---
 print("=== Desk Companion Robot (N20 PWM + Line + Ultrasonic, No OLED/IMU) ===")
+update_battery_display()
 print_status()
 print_help()
 
@@ -414,12 +449,22 @@ while True:
     stop_motors()
 
     batt_v, pct, state = read_battery()
+    batt_display.show_voltage(batt_v)
     if state != "OK":
         alert_fault("LOW BATT", f"{batt_v}V ({pct}%)", source="ROBOT")
-        sleep(2)
+        for _ in range(100):
+            cmd_line = poll_serial_command()
+            if cmd_line is not None:
+                handle_command(cmd_line)
+                break
+            sleep(0.02)
         continue
 
+    idle_tick = 0
     while True:
+        if idle_tick % 10 == 0:
+            update_battery_display()
+        idle_tick += 1
         if emergency_stop or estop_pin.value() == 0:
             alert_fault("E-STOP HELD", "Release E-Stop", source="ROBOT")
             sleep(1)
