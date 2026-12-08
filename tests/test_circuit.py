@@ -142,8 +142,11 @@ def test_diagram_has_n20_pwm_companion_parts_without_oled_or_imu(diagram):
         "btn1": "wokwi-pushbutton",
         "btn_estop": "wokwi-pushbutton",
         "btn_touch": "wokwi-pushbutton",
+        "line_sw_l": "wokwi-slide-switch",
         "line_sw": "wokwi-slide-switch",
-        "batt_pot": "wokwi-potentiometer",
+        "line_sw_r": "wokwi-slide-switch",
+        "r_batt_top": "wokwi-resistor",
+        "r_batt_bot": "wokwi-resistor",
         "bz1": "wokwi-buzzer",
         "ultrasonic1": "wokwi-hc-sr04",
         "mot_lf": "wokwi-led",
@@ -155,10 +158,8 @@ def test_diagram_has_n20_pwm_companion_parts_without_oled_or_imu(diagram):
         assert pid in part_ids, f"Missing part {pid} in diagram.json"
         assert part_ids[pid] == ptype
 
-    assert "imu1" not in part_ids, "IMU should be removed"
-    assert "oled1" not in part_ids, "OLED should be removed"
-    assert "stepper1" not in part_ids, "Steppers should be removed"
-    assert "stepper2" not in part_ids, "Steppers should be removed"
+    for removed in ("imu1", "oled1", "stepper1", "stepper2", "wheel_l", "wheel_r", "heading_servo", "batt_disp", "batt_pot"):
+        assert removed not in part_ids, f"{removed} should be removed from physical diagram"
 
 
 def test_diagram_connections_reference_valid_parts(diagram):
@@ -184,8 +185,11 @@ def test_diagram_esp32_pin_mapping_matches_firmware(diagram):
     assert ("esp:12", "r1:2") in conns
     assert ("esp:25", "r_g:2") in conns
     assert ("esp:33", "r_b:2") in conns
-    assert ("esp:34", "batt_pot:SIG") in conns
+    assert ("esp:34", "r_batt_top:2") in conns
+    assert ("esp:34", "r_batt_bot:1") in conns
+    assert ("esp:35", "line_sw_l:2") in conns
     assert ("esp:32", "line_sw:2") in conns
+    assert ("esp:39", "line_sw_r:2") in conns
     assert ("esp:5", "ultrasonic1:TRIG") in conns
     assert ("esp:17", "ultrasonic1:ECHO") in conns
 
@@ -232,6 +236,23 @@ def test_estop_interrupt_halts_motion(firmware_env):
     assert state["beeps"] > 0
 
 
+def test_estop_command_latches_and_clears(firmware_env):
+    ns, state = firmware_env
+    ns["handle_command"]("ESTOP")
+    assert ns["emergency_stop"] is True
+    assert state["led_on"] is True
+    # START and motion must remain blocked while E-STOP is latched
+    ns["handle_command"]("START")
+    assert ns["emergency_stop"] is True
+    status, _ = ns["move_forward"](duration_ms=200, stop_on_line=False)
+    assert status == "ESTOP"
+    # Only RESET unlatches E-STOP and restores READY
+    ns["handle_command"]("RESET")
+    assert ns["emergency_stop"] is False
+    status, _ = ns["move_forward"](duration_ms=50, stop_on_line=False)
+    assert status == "COMPLETED"
+
+
 def test_obstacle_detection_halts_forward_motion(firmware_env):
     ns, state = firmware_env
     state["pulse_us"] = 500  # ~8 cm (< 15 cm threshold)
@@ -273,3 +294,60 @@ def test_serial_commands_status_and_help(firmware_env, capsys):
     assert "Accepted Commands:" in out
     assert "STATUS | BATT:" in out
     assert "BATT:" in out
+
+
+# --- 3-CH IR, LINEFOLLOW, SIM BRIDGE & YAML SCENE TESTS ---
+
+def test_line_array_and_sim_override(firmware_env):
+    ns, state = firmware_env
+    la = ns["line_array"]
+    state["line_val"] = 1
+    assert la.read() == (0, 1, 0)
+
+    ns["handle_command"]("@S 42.5 1 0 1 3.95")
+    assert la.read() == (1, 0, 1)
+    assert ns["read_obstacle_cm"]() == 42.5
+    v, pct, st = ns["read_battery"]()
+    assert v == 3.95 and st == "OK"
+
+    ns["clear_sim_overrides"]()
+    assert la.read() == (0, 1, 0)
+
+
+def test_linefollow_stops_on_obstacle(firmware_env):
+    ns, _ = firmware_env
+    ns["handle_command"]("@S 8.0 0 1 0 4.00")
+    status, elapsed = ns["line_follow"](timeout_ms=500)
+    assert status == "OBSTACLE"
+    assert elapsed == 0
+    ns["clear_sim_overrides"]()
+
+
+def test_urdf_and_yaml_scenes_valid():
+    import xml.etree.ElementTree as ET
+    import yaml
+
+    urdf_path = ROOT / "robot" / "desk_companion.urdf"
+    assert urdf_path.exists()
+    tree = ET.parse(urdf_path)
+    links = {el.attrib["name"] for el in tree.getroot().findall("link")}
+    for expected_link in (
+        "base_link",
+        "top_plate_link",
+        "left_wheel_link",
+        "right_wheel_link",
+        "ultrasonic_link",
+        "line_array_link",
+        "ir_left_link",
+        "ir_center_link",
+        "ir_right_link",
+    ):
+        assert expected_link in links
+
+    scene_files = sorted((ROOT / "scenes").glob("*.yaml"))
+    assert len(scene_files) >= 3
+    for sf in scene_files:
+        data = yaml.safe_load(sf.read_text())
+        assert "arena" in data and "robot_start" in data
+        assert "walls" in data and "lines" in data
+
