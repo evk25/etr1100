@@ -4,4 +4,5 @@ __pycache__/
 *.pyc
 *.bin
 bin/
+*.pdf
 ETR1100_Team02_Case2_v2.pdf
