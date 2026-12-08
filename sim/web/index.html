@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Robot Visualizer</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <!-- Minimal top menu bar -->
+  <header class="menubar">
+    <div class="menubar-group">
+      <label class="menubar-label" for="scene-select">Scene</label>
+      <select id="scene-select" class="select-input" aria-label="Select Arena Scene"></select>
+      <button id="reset-btn" class="btn btn-secondary">Reset</button>
+    </div>
+
+    <div class="menubar-group">
+      <span id="conn-pill" class="conn-text is-standalone">
+        <span id="conn-label">direct input</span>
+      </span>
+      <button id="mode-toggle" class="pill-btn" title="Switch between Wokwi Backend and Direct Input">
+        Wokwi Backend
+      </button>
+      <button id="hud-collapse" class="icon-btn" title="Hide / Show Windows" aria-label="Toggle HUD">
+        <span id="hud-collapse-icon">−</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 3D-projected compact state tag above robot -->
+  <div id="robot-badge" class="robot-badge state-READY">
+    <span class="badge-dot"></span>
+    <span id="robot-badge-text">READY</span>
+  </div>
+
+  <!-- Top-left square camera preset buttons -->
+  <div id="cam-presets" class="cam-presets" role="group" aria-label="Camera Presets">
+    <button type="button" class="cam-btn is-active" data-cam="free" title="Free 3D Orbit">3D</button>
+    <button type="button" class="cam-btn" data-cam="top" title="Top-Down View">TOP</button>
+    <button type="button" class="cam-btn" data-cam="follow" title="Follow Robot">TRK</button>
+  </div>
+
+  <!-- Bottom-left collapsible rolling telemetry plot (collapsed by default) -->
+  <aside id="plot-window" class="plot-window">
+    <button id="plot-toggle" class="win-titlebar win-titlebar-btn" type="button">
+      <span>Telemetry Plot</span>
+      <span id="plot-chevron">▸</span>
+    </button>
+    <div id="plot-body" class="plot-body is-collapsed">
+      <canvas id="plot-canvas" width="260" height="96"></canvas>
+      <div class="plot-legend">
+        <span><i class="leg-dot leg-us"></i>US (0-100cm)</span>
+        <span><i class="leg-dot leg-stop"></i>15cm</span>
+        <span><i class="leg-dot leg-vel"></i>Vel (0-40cm/s)</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom-left minimal keybind strip -->
+  <div class="hint-bar">
+    <span>LMB: Orbit</span>
+    <span>|</span>
+    <span>Click Top Plate: PET</span>
+    <span>|</span>
+    <span>Shift+Drag: Move Obstacle</span>
+  </div>
+
+  <!-- Right-hand dock container for separate tool windows -->
+  <div id="dock-right" class="dock-right">
+    <!-- Window 1: Robot Inspector -->
+    <aside id="hud" class="hud">
+      <div class="win-titlebar">
+        <span>Robot Inspector</span>
+      </div>
+
+      <div id="hud-body" class="hud-body">
+        <div class="state-row">
+          <span class="metric-label">State</span>
+          <span id="tel-state" class="state-text state-READY">READY</span>
+        </div>
+
+        <!-- Direct Input Controls -->
+        <section id="standalone-panel" class="hud-section standalone-panel">
+          <div class="section-label-row">
+            <span class="section-label">Direct Input</span>
+            <span class="kbd-hint">WASD / Arrows</span>
+          </div>
+          <div class="cmd-grid">
+            <button class="btn btn-chip" data-cmd="TURN 90">TURN 90</button>
+            <button class="btn btn-chip" data-cmd="FORWARD">FWD</button>
+            <button class="btn btn-chip" data-cmd="LINEFOLLOW">FOLLOW</button>
+            <button class="btn btn-chip btn-chip-stop" data-cmd="STOP">STOP</button>
+          </div>
+        </section>
+
+        <!-- Live Telemetry Table -->
+        <section class="hud-section">
+          <div class="section-label-row">
+            <span class="section-label">Telemetry</span>
+          </div>
+
+          <div class="tel-table">
+            <div class="tel-row">
+              <span class="metric-label">Ultrasonic</span>
+              <span id="tel-dist" class="metric-val tabular">-- cm</span>
+            </div>
+            <div class="tel-row">
+              <span class="metric-label">IR [L C R]</span>
+              <div class="ir-dots">
+                <span id="ir-l" class="ir-dot" title="IR Left">L</span>
+                <span id="ir-c" class="ir-dot" title="IR Center">C</span>
+                <span id="ir-r" class="ir-dot" title="IR Right">R</span>
+              </div>
+            </div>
+            <div class="tel-row">
+              <span class="metric-label">Wheel L / R</span>
+              <span id="tel-wheels" class="metric-val tabular">0.0 / 0.0 <small>cm/s</small></span>
+            </div>
+            <div class="tel-row">
+              <span class="metric-label">Heading</span>
+              <span id="tel-heading" class="metric-val tabular">0.0°</span>
+            </div>
+            <div class="tel-row">
+              <span class="metric-label">Battery</span>
+              <span class="metric-val tabular">
+                <strong id="tel-batt-v">4.20 V</strong>
+                <span id="tel-batt-pct" class="muted">(100%)</span>
+              </span>
+            </div>
+            <div class="tel-row">
+              <span class="metric-label">Current</span>
+              <span id="tel-current" class="metric-val tabular">110 mA</span>
+            </div>
+          </div>
+
+          <div class="batt-card">
+            <div class="batt-track">
+              <div id="batt-bar" class="batt-fill" style="width: 100%"></div>
+            </div>
+            <div class="drain-row">
+              <span class="metric-label">Voltage Sim</span>
+            </div>
+            <div class="batt-controls">
+              <input
+                id="batt-slider"
+                type="range"
+                min="2.50"
+                max="4.20"
+                step="0.02"
+                value="4.20"
+                title="Manual battery voltage override"
+              />
+              <button id="batt-lock-btn" class="btn-mini" title="Lock/Unlock manual voltage override">Auto</button>
+              <button id="charge-btn" class="btn-mini btn-mini-accent">Chg</button>
+            </div>
+            <div class="drain-row">
+              <span class="metric-label">Drain Rate</span>
+              <div id="batt-drain-switch" class="seg-switch" role="group" aria-label="Battery drain mode">
+                <button type="button" class="seg-opt is-active" data-drain="demo">Demo</button>
+                <button type="button" class="seg-opt" data-drain="real">Real</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Visual & Simulation Toggles -->
+        <section class="hud-section">
+          <div class="section-label-row">
+            <span class="section-label">Overlays &amp; Sim</span>
+          </div>
+          <div class="toggle-grid">
+            <label class="toggle-item"><input id="tog-us" type="checkbox" checked /><span>Ultrasonic</span></label>
+            <label class="toggle-item"><input id="tog-ir" type="checkbox" checked /><span>IR Rays</span></label>
+            <label class="toggle-item"><input id="tog-heading" type="checkbox" checked /><span>Heading</span></label>
+            <label class="toggle-item"><input id="tog-velocity" type="checkbox" /><span>Velocity</span></label>
+            <label class="toggle-item"><input id="tog-badge" type="checkbox" checked /><span>State Tag</span></label>
+            <label class="toggle-item"><input id="tog-audio" type="checkbox" checked /><span>WebAudio</span></label>
+            <label class="toggle-item"><input id="tog-noise" type="checkbox" /><span>Noise</span></label>
+            <label class="toggle-item"><input id="tog-drag" type="checkbox" /><span>Drag Obs</span></label>
+          </div>
+        </section>
+
+        <!-- Quick Controls -->
+        <section class="hud-section">
+          <div class="quick-row">
+            <button id="btn-start" class="btn btn-start">START</button>
+            <button id="btn-pet" class="btn btn-pet">PET</button>
+            <button id="btn-estop" class="btn btn-danger">E-STOP</button>
+            <button id="btn-charge-quick" class="btn btn-secondary">CHARGE</button>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Window 2: Separate Wokwi Console Window (shown when using Wokwi Backend) -->
+    <aside id="console-window" class="console-window is-hidden">
+      <button id="serial-toggle" class="win-titlebar win-titlebar-btn" type="button">
+        <span>Console</span>
+        <span id="serial-chevron">▾</span>
+      </button>
+      <div id="serial-body" class="console-body">
+        <div id="serial-log" class="serial-log"></div>
+        <form id="cmd-form" class="cmd-form">
+          <input
+            id="cmd-input"
+            type="text"
+            placeholder="TURN 90, LINEFOLLOW..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" class="btn btn-primary">Tx</button>
+        </form>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
