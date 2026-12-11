@@ -363,7 +363,6 @@ class WokwiBridge:
                     self.wokwi_url,
                     baudrate=SERIAL_BAUDRATE,
                     timeout=SERIAL_TIMEOUT_S,
-                    write_timeout=0.5,
                 )
                 with self._ser_lock:
                     self._ser = ser
