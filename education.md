@@ -76,7 +76,7 @@ The robot operates as a **reactive, safety-first state machine** centered in [`m
    - `LINE [timeout_ms]`: Drives forward until the center IR sensor detects a boundary/desk-edge line.
    - `LINEFOLLOW [timeout_ms]`: Continuously tracks a black tape path using the 3-channel IR array (`L, C, R`).
    - `ROAM [cycles]` (or physical `START` button): Desk companion mode — drives forward, halts and pivots `90°` around obstacles or desk edges, and reacts happily if petted.
-   - `PET` (or clicking the translucent top plate): Stops motors, glows blue, and plays a double chirp.
+   - `PET` (or the physical `PET / TOUCH` button on `GPIO 4`): Stops motors, glows blue, and plays a happy chime. *(In the 3D simulator, clicking the translucent top plate triggers `E-STOP` for quick instructor access.)*
    - `TEST_TURN [n] [deg]`: Runs repeated turn trials to evaluate `±5°` repeatability.
 
 ---

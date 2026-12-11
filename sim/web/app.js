@@ -235,25 +235,39 @@ function unlockAudio() {
   }
 }
 
-function playBeep() {
+function playToneSegment(startTime, freq, duration, type = 'triangle', peakGain = 0.14) {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, startTime);
+
+  gain.gain.setValueAtTime(0.0001, startTime);
+  gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, startTime + Math.max(0.02, duration - 0.005));
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(startTime);
+  osc.stop(startTime + duration);
+}
+
+function playBeep(kind = 'default') {
   if (!el.togAudio.checked) return;
   unlockAudio();
   if (!audioCtx || audioCtx.state !== 'running') return;
 
   const now = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  const gain = audioCtx.createGain();
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(1047, now);
-
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.14, now + 0.008);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
-
-  osc.connect(gain);
-  gain.connect(audioCtx.destination);
-  osc.start(now);
-  osc.stop(now + 0.1);
+  if (kind === 'pet') {
+    // Cheerful ascending two-note chime (G5 -> C6)
+    playToneSegment(now, 784, 0.1, 'sine', 0.14);
+    playToneSegment(now + 0.095, 1047, 0.14, 'sine', 0.14);
+  } else if (kind === 'error') {
+    // Low descending double buzz for faults / E-STOP / obstacle block
+    playToneSegment(now, 310, 0.11, 'sawtooth', 0.085);
+    playToneSegment(now + 0.125, 220, 0.15, 'sawtooth', 0.085);
+  } else {
+    playToneSegment(now, 1047, 0.1, 'triangle', 0.14);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -612,7 +626,7 @@ function updateOverlays() {
   }
 
   // 5. Floating 3D-projected State Badge (GPU-composited translate3d, zero CSS layout reflow)
-  if (el.togBadge.checked) {
+  if (el.togBadge.checked && cameraMode !== 'fpv') {
     tmpVecA.set(physics.x, 0.165, -physics.y);
     tmpVecA.project(camera);
     if (tmpVecA.z > 1) {
@@ -767,7 +781,10 @@ function connectWS() {
       if (t.beep_seq !== undefined) {
         const seq = Number(t.beep_seq);
         if (lastBeepSeq !== null && seq !== lastBeepSeq) {
-          playBeep();
+          const beepKind =
+            t.beep_type ||
+            (remoteState === 'PET' ? 'pet' : remoteState === 'FAULT' ? 'error' : 'default');
+          playBeep(beepKind);
         }
         lastBeepSeq = seq;
       }
@@ -951,7 +968,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (draggedBox) {
     draggedBox = null;
-    controls.enabled = true;
+    controls.enabled = cameraMode !== 'fpv';
     renderer.domElement.style.cursor = 'default';
     return;
   }
@@ -962,7 +979,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
     raycaster.setFromCamera(pointerNDC, camera);
     const hits = raycaster.intersectObjects(robot.topPlateMeshes, false);
     if (hits.length > 0) {
-      dispatchCommand('PET');
+      triggerEstop();
     }
   }
 });
@@ -981,9 +998,20 @@ el.serialToggle.addEventListener('click', () => {
   el.serialChevron.textContent = collapsed ? '▸' : '▾';
 });
 
-// Camera presets: free (3D), top (overhead), follow (track robot)
+// Camera presets: free (3D), top (overhead), follow (track robot), fpv (first-person)
+const DEFAULT_CAMERA_FOV = 42;
+const FPV_CAMERA_FOV = 68;
 let cameraMode = 'free';
 let prevFollowPos = null;
+
+function updateFpvCamera() {
+  const cosYaw = Math.cos(physics.yaw);
+  const sinYaw = Math.sin(physics.yaw);
+  const camX = physics.x + cosYaw * 0.055;
+  const camZ = -physics.y - sinYaw * 0.055;
+  camera.position.set(camX, 0.095, camZ);
+  camera.lookAt(camX + cosYaw * 0.6, 0.035, camZ - sinYaw * 0.6);
+}
 
 function setCameraMode(nextMode) {
   cameraMode = nextMode;
@@ -993,6 +1021,14 @@ function setCameraMode(nextMode) {
       b.classList.toggle('is-active', b.dataset.cam === nextMode);
     });
   }
+
+  const targetFov = nextMode === 'fpv' ? FPV_CAMERA_FOV : DEFAULT_CAMERA_FOV;
+  if (camera.fov !== targetFov) {
+    camera.fov = targetFov;
+    camera.updateProjectionMatrix();
+  }
+  controls.enabled = nextMode !== 'fpv';
+
   if (nextMode === 'free') {
     controls.target.set(0, 0.03, 0);
     camera.position.set(0.65, 0.92, 1.05);
@@ -1008,6 +1044,8 @@ function setCameraMode(nextMode) {
     camera.position.set(rx - 0.55, 0.65, rz + 0.65);
     prevFollowPos = { x: rx, z: rz };
     controls.update();
+  } else if (nextMode === 'fpv') {
+    updateFpvCamera();
   }
 }
 
@@ -1161,7 +1199,7 @@ el.btnChargeQuick.addEventListener('click', doCharge);
 
 if (el.btnStart) el.btnStart.addEventListener('click', () => dispatchCommand('START'));
 el.btnPet.addEventListener('click', () => dispatchCommand('PET'));
-el.btnEstop.addEventListener('click', () => {
+function triggerEstop() {
   if (mode === 'wokwi') {
     remoteCmdL = 0;
     remoteCmdR = 0;
@@ -1169,7 +1207,9 @@ el.btnEstop.addEventListener('click', () => {
     remoteRgb = [1, 0, 0];
   }
   dispatchCommand('ESTOP');
-});
+}
+
+el.btnEstop.addEventListener('click', triggerEstop);
 
 for (const btn of document.querySelectorAll('.btn-chip[data-cmd]')) {
   btn.addEventListener('click', () => dispatchCommand(btn.dataset.cmd));
@@ -1186,6 +1226,7 @@ el.cmdForm.addEventListener('submit', (e) => {
 window.addEventListener('keydown', (e) => {
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  unlockAudio();
   if (mode === 'standalone') {
     standalone.setKey(e.code, true);
   }
@@ -1246,7 +1287,8 @@ function updateTelemetryUI(stateName) {
   const stateClass = `state-${stateName}`;
   el.telState.className = `state-text ${stateClass}`;
   el.telState.textContent = stateName;
-  el.robotBadge.className = `robot-badge ${stateClass}${el.togBadge.checked ? '' : ' is-hidden'}`;
+  const showBadge = el.togBadge.checked && cameraMode !== 'fpv';
+  el.robotBadge.className = `robot-badge ${stateClass}${showBadge ? '' : ' is-hidden'}`;
   el.robotBadgeText.textContent = stateName;
 }
 
@@ -1271,7 +1313,7 @@ function animate(now) {
     activeRgb = standalone.rgb;
 
     if (lastBeepSeq !== null && standalone.beepSeq !== lastBeepSeq) {
-      playBeep();
+      playBeep(standalone.beepType);
     }
     lastBeepSeq = standalone.beepSeq;
   } else {
@@ -1284,21 +1326,24 @@ function animate(now) {
   robot.setWheelAngles(physics.wheelLeftAngle, physics.wheelRightAngle);
   robot.setTopPlateRGB(activeRgb[0], activeRgb[1], activeRgb[2]);
 
-  if (cameraMode === 'follow') {
-    const rx = physics.x;
-    const rz = -physics.y;
-    if (prevFollowPos) {
-      const dx = rx - prevFollowPos.x;
-      const dz = rz - prevFollowPos.z;
-      camera.position.x += dx;
-      camera.position.z += dz;
-      controls.target.x += dx;
-      controls.target.z += dz;
+  if (cameraMode === 'fpv') {
+    updateFpvCamera();
+  } else {
+    if (cameraMode === 'follow') {
+      const rx = physics.x;
+      const rz = -physics.y;
+      if (prevFollowPos) {
+        const dx = rx - prevFollowPos.x;
+        const dz = rz - prevFollowPos.z;
+        camera.position.x += dx;
+        camera.position.z += dz;
+        controls.target.x += dx;
+        controls.target.z += dz;
+      }
+      prevFollowPos = { x: rx, z: rz };
     }
-    prevFollowPos = { x: rx, z: rz };
+    controls.update();
   }
-
-  controls.update();
   updateOverlays();
   if (now - lastUiUpdateMs >= 80) {
     lastUiUpdateMs = now;

@@ -23,22 +23,23 @@ This document covers the minimalist 3D Three.js visualizer, URDF robot model, pr
    - `TURN 90`, `TURN -90`, `FORWARD 2000`, `LINE`, `LINEFOLLOW`, `ROAM`, `PET`, `TEST_TURN`, `STOP`, `CHARGE`, `STATUS`.
 
 ### Direct Input Mode (Standalone, No Wokwi Required)
-Run `.venv/bin/python sim/server.py --standalone` (or click **`Direct Input`** in the top bar) to drive with `WASD` / Arrow keys or quick command chips (`TURN 90`, `FWD`, `FOLLOW`, `STOP`).
+Run `.venv/bin/python sim/server.py --standalone` (or click **`Direct Input`** in the top bar) to drive with `WASD` / Arrow keys or quick command chips (`TURN 90`, `FWD`, `FOLLOW`, `STOP`). Forward motion is automatically blocked with a `FAULT` alert whenever an obstacle is detected within `< 15 cm`.
 
 ---
 
 ## 2. Interface & Controls
 
-* **Top Bar:** Scene selector (`scenes/*.yaml`), `Reset`, plain connection status (`wokwi connected` / `wokwi disconnected` / `direct input`), backend toggle (`Wokwi Backend` / `Direct Input`), and `−` button to hide all inspector panels for pure 3D fullscreen.
+* **Top Bar:** Header title (`ETR1100 B26 Group 2`), scene selector (`scenes/*.yaml`), `Reset`, plain connection status (`wokwi connected` / `wokwi disconnected` / `direct input`), backend toggle (`Wokwi Backend` / `Direct Input`), and `−` button to hide all inspector panels for pure 3D fullscreen.
 * **Camera Presets (Top-Left Square Buttons):**
   * `3D` — Free perspective orbit (`OrbitControls`)
   * `TOP` — Overhead top-down view (ideal for checking `90°` turns and line-following alignment)
   * `TRK` — Follows the robot automatically while allowing orbit/zoom
+  * `FPV` — First-person camera mounted on the robot (`68°` FOV; hides the floating state badge)
 * **Direct 3D Interactions:**
-  * **Click translucent RGB top plate:** Triggers `PET / TOUCH` (blue glow + happy chirp).
+  * **Click translucent RGB top plate:** Triggers immediate `E-STOP` (red glow + error buzz).
   * **Shift + Drag** (or toggle **Drag Obs**): Move obstacle boxes live on the floor during a run.
 * **Inspector Overlays & Toggles:**
-  * `Ultrasonic` (3-ray cone + hit dot, turns red `< 15 cm`), `IR Rays` (3 downward rays + hit dots), `Heading` (forward arrow), `Velocity` (linear velocity vector), `State Tag` (floating 3D label), `WebAudio` (1047 Hz buzzer synth), `Noise` (sensor & motor noise + dropouts), `Drag Obs`.
+  * `Ultrasonic` (**on by default**; 3-ray cone + hit dot, turns red `< 15 cm`), `IR Rays` (3 downward rays + hit dots), `Heading` (forward arrow), `Velocity` (linear velocity vector), `State Tag` (**on by default**; floating 3D label, hidden in `FPV`), `WebAudio` (distinct ascending chime for `PET`, descending double buzz for `FAULT`/`E-STOP`/obstacle block, triangle tone for confirmations), `Noise` (sensor & motor noise + dropouts), `Drag Obs`.
 * **Telemetry Plot (Bottom-Left, Collapsed by Default):**
   * 10-second rolling plot of **Ultrasonic Distance (`0–100 cm`, cyan)** with a dashed red **`15 cm` stop line** and **Robot Speed (`0–40 cm/s`, amber)**.
 * **Console Window:** Automatically appears as a separate window below `Robot Inspector` when using `Wokwi Backend`.

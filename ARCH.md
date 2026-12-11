@@ -38,7 +38,7 @@ Provide an interactive, minimalist **3D web-based visualizer and physics sandbox
 ┌──────────────────────────────────────────────────────────┐
 │       Minimalist 3D Visualizer (`sim/web/`, Three.js)    │
 │  • URDF Robot Model (STL-ready) + Spinning Wheels        │
-│  • Translucent RGB Top Plate (clickable PET/TOUCH)       │
+│  • Translucent RGB Top Plate (clickable E-STOP)          │
 │  • Voltage-Scaled N20 Kinematics + Soft Wall Sliding     │
 │  • 3-Ray Ultrasonic Raycaster + 3-Ch IR Line Sampler     │
 │  • Toggleable Debug Overlays, Sensor Noise & WebAudio    │
@@ -57,7 +57,7 @@ Provide an interactive, minimalist **3D web-based visualizer and physics sandbox
 | **Ultrasonic (HC-SR04)** | `GPIO 5` (TRIG), `17` (ECHO) | Pulse | `< 15 cm` immediate safety stop |
 | **3-Ch IR Line Array** | `GPIO 35` (L), `32` (C), `39` (R) | Digital/ADC1 In | Pololu QTR-3A (`#2456`) or low-cost ~$2 3-ch TCRT5000 module |
 | **Battery Monitor** | `GPIO 34` | Analog ADC1 | 1:2 divider (`3.30 V` CRIT, `3.50 V` LOW, `4.20 V` FULL) |
-| **Buttons** | `GPIO 27` (Start), `26` (E-Stop), `4` (Top-Plate Pet) | Digital In | Top-plate click in 3D triggers `PET / TOUCH` |
+| **Buttons** | `GPIO 27` (Start), `26` (E-Stop), `4` (Pet/Touch) | Digital In | Top-plate click in 3D triggers `E-STOP` |
 | **Buzzer** | `GPIO 15` | PWM Out | Mirrored via WebAudio oscillator in browser |
 
 ---
@@ -87,7 +87,7 @@ All dimensions are in **meters** (Z-up, X-forward, Y-left standard ROS/URDF fram
 | URDF Link / Joint | Role | Future STL Filename |
 | --- | --- | --- |
 | `base_link` | Cylindrical lower chassis + electronics deck + caster nub | `meshes/base_chassis.stl` |
-| `top_plate_link` (`top_plate_joint`, fixed) | Translucent color-changing RGB top plate (clickable PET button) | `meshes/top_plate.stl` |
+| `top_plate_link` (`top_plate_joint`, fixed) | Translucent color-changing RGB top plate (clickable E-STOP in 3D) | `meshes/top_plate.stl` |
 | `left_wheel_link` (`left_wheel_joint`, continuous, axis `0 1 0`) | Left large wheel (`d = 0.074 m`) | `meshes/wheel.stl` |
 | `right_wheel_link` (`right_wheel_joint`, continuous, axis `0 1 0`) | Right large wheel (`d = 0.074 m`) | `meshes/wheel.stl` |
 | `ultrasonic_link` (`ultrasonic_joint`, fixed) | Front T-bracket + HC-SR04 twin transducers (raycast origin) | `meshes/ultrasonic_mount.stl` |

@@ -1,99 +1,40 @@
-# Case 2: A Reliable Robot Controller (Motors, Sensors, and Power)
+# Case 2: A Reliable Robot Controller — Handoff README
 
-**ETR 1100 Innovation Track — Team 2**  
-*Evan Kaba, Marko Jovanovic, Logan Holloway, Gianna Mattia*
-
----
-
-## Documentation Map
-- **[README.md](README.md)** — Hardware pinout, commands, and quickstart setup (this file)
-- **[simulator.md](simulator.md)** — 3D Three.js visualizer, URDF/STL conventions, YAML scenes, voltage-scaled physics, and sensor noise/dropout models
-- **[ARCH.md](ARCH.md)** — System architecture and serial bridge contract
-- **[education.md](education.md)** — Codebase walkthrough, robotics control techniques, and guide to extending the robot
+**ETR 1100 Innovation Track (B26) — Team 2** | Evan Kaba, Marko Jovanovic, Logan Holloway, Gianna Mattia  
+**Live 3D Demo:** [evankaba.com/projects/etr1100](https://evankaba.com/projects/etr1100) | **Deep Docs:** [ARCH.md](ARCH.md) · [simulator.md](simulator.md) · [education.md](education.md)
 
 ---
 
-## Overview
-This MicroPython firmware and Wokwi physical schematic ([diagram.json](diagram.json)) implements the ESP32 **Desk Companion Robot with Wheels** using **2× N20 DC gear motors (DRV8833 PWM)**, a **3-channel IR reflectance array**, an **HC-SR04 ultrasonic sensor**, a **piezo buzzer**, **discrete buttons**, an **RGB top-plate status LED**, and a **1S LiPo resistor voltage divider** (**no OLED, no IMU**):
+## 1. Problem, Solution & Business Case
+- **Client & Problem:** A Worcester community organization teaching grades 6–8 students with a small team and tight budget had an inconsistent, bulky robot—students couldn't tell code bugs from hardware faults, pulling instructors away to troubleshoot.
+- **Value Proposition:** A low-cost (**~$35–$55 BOM**, **$50 target retail** / under $100 kit), predictable ESP32 robot controller that eliminates troubleshooting friction with deterministic motion, clear `ROBOT` vs. `PROGRAM` fault feedback, automatic safety stops, and a 3D-printable chassis.
+- **Hardware Architecture ([diagram.json](diagram.json)):** ESP32 DevKitC v4 (MicroPython v1.22), dual N20 DC gear motors via DRV8833 PWM (`GPIO 13/14, 19/18`), 3-ch IR line array (`GPIO 35/32/39`), HC-SR04 ultrasonic (`GPIO 5/17`, `< 15 cm` safety stop), 1S LiPo voltage divider (`GPIO 34`, `3.30V` CRIT / `3.50V` LOW / `4.20V` FULL), piezo buzzer (`GPIO 15`), RGB status LED (`GPIO 12/25/33`), `START` (`GPIO 27`), `PET` (`GPIO 4`), and hardware-interrupt `E-STOP` (`GPIO 26`).
 
-1. **N20 DC Gear Motors (DRV8833 PWM)**: Driven via [src/motor.py](src/motor.py) (`DCMotor` on GPIO `13/14` and `19/18`). In Wokwi (which has no native DRV8833/N20 part), 4 channel LEDs show `AIN1/AIN2` and `BIN1/BIN2` PWM outputs, while the separate 3D visualizer ([simulator.md](simulator.md)) renders full wheel rotation and chassis motion.
-2. **3-Channel IR Line Array**: Driven via [src/line_array.py](src/line_array.py) (`GPIO 35` Left, `GPIO 32` Center, `GPIO 39` Right — compatible with Pololu QTR-3A `#2456` or low-cost 3-ch TCRT5000 modules) for autonomous `LINEFOLLOW` and desk-edge `ROAM` / `LINE` stops.
-3. **Pet / Touch & Discrete Buttons**: `PET / TOUCH` translucent top-plate button (`GPIO 4`), `START` button (`GPIO 27`), and hardware-interrupt instructor `E-STOP` (`GPIO 26`).
-4. **Battery Monitoring & Safety**: Reads 1S 803040 LiPo voltage (`3.30V–4.20V`) via ADC `GPIO 34` (`10kΩ / 6.8kΩ` divider in Wokwi). Halts active motion and blocks new runs below `3.50V`.
-5. **Ultrasonic Obstacle Safety**: HC-SR04 (`GPIO 5` TRIG, `GPIO 17` ECHO) enforces an immediate `< 15 cm` safety stop with clear `ROBOT` vs `PROGRAM` fault diagnostics via the RGB LED, buzzer (`volume: 0.5`), and Serial.
-
----
-
-## Physical Hardware Pinout ([diagram.json](diagram.json))
-| Component | Pin(s) | Purpose |
+## 2. Validation Results & Version 2 Changes
+| Test / Metric | Result | Takeaway / V2 Change |
 | :--- | :--- | :--- |
-| **ESP32 DevKit C v4** | — | Main controller (MicroPython v1.22.0) |
-| **Left / Right N20 Motors (DRV8833)** | GPIO `13/14` (L), `19/18` (R) | `AIN1/AIN2` & `BIN1/BIN2` PWM motor control |
-| **HC-SR04 Ultrasonic** | GPIO `5` (TRIG), `17` (ECHO) | Obstacle avoidance & safety stop (`< 15 cm`) |
-| **3-Ch IR Line Array (L / C / R)** | GPIO `35` (L), `32` (C), `39` (R) | Line following (`LINEFOLLOW`) & desk-edge stop (`0` = white, `1` = black) |
-| **1S Battery Voltage Divider** | GPIO `34` (ADC1) | `10kΩ / 6.8kΩ` divider (`3.30V` CRIT, `3.50V` LOW, `4.20V` FULL) |
-| **START Button** | GPIO `27` (key `1`) | Starts autonomous desk companion roam |
-| **PET / TOUCH Top-Plate Button** | GPIO `4` (Pull-Up, key `t`) | Triggers happy companion chirp & blue glow |
-| **E-STOP Button** | GPIO `26` (Pull-Up, IRQ, key `e`) | Immediate hardware-interrupt safety stop |
-| **RGB Top-Plate LED / Buzzer** | GPIO `12, 25, 33` / GPIO `15` | Status (Green=Ready, Yellow=Move, Blue=Pet, Red=Fault) & audio (`volume: 0.5`) |
+| **Turn Repeatability (`TEST_TURN 10 90`)** | **10 / 10 (100%)** within `±5°` in Wokwi | Verified consistent repeatable turning across consecutive trials. |
+| **User Testing (3 adults new to robotics)** | All 3 asked for clearer, grouped inputs | **V2 Change:** Consolidated & labeled all controls in one panel, added one-click top-plate `E-STOP`, default Ultrasonic/State overlays, obstacle forward-block, FPV camera, and distinct Pet vs. Error audio cues. |
 
----
+## 3. System Interface (Battery & Serial Commands)
+- **Battery Format:** `BATT:<voltage>V (<percent>%) [<OK|LOW|CRIT>]` — halts motion and blocks new runs below `3.50V`.
+- **Accepted Commands:** `HELP`, `STATUS`, `BATTERY`, `CHARGE`, `TURN <deg>`, `FORWARD <ms>`, `LINE [ms]`, `LINEFOLLOW [ms]`, `ROAM [cycles]`, `PET`, `TEST_TURN [n] [deg]`, `STOP` (plus `ESTOP` / `RESET` in the 3D simulator).
 
-## Battery Reporting Format
-```text
-BATT:<voltage>V (<percent>%) [<OK|LOW|CRIT>]
-```
-- `OK`: `>= 3.50V`
-- `LOW`: `< 3.50V` (blocks new runs, halts active runs)
-- `CRIT`: `< 3.30V` (`0%`)
-
----
-
-## Accepted Serial Commands
-Send commands via the VS Code Wokwi Serial Monitor or the 3D visualizer's `Console` window:
-
-| Command | Description |
+## 4. Repository Map & Quickstart
+| Path | Purpose |
 | :--- | :--- |
-| `HELP` | List all accepted commands |
-| `STATUS` | Report battery, ultrasonic distance, 3-ch IR `[L,C,R]`, pet button, and E-Stop state |
-| `BATTERY` | Report battery voltage, percentage, and health state |
-| `CHARGE` | Reset simulated battery drain back to `4.20V (100%)` |
-| `TURN <deg>` | Differential N20 turn (e.g., `TURN 90`, `TURN -90`, calibrated `478 ms / 90°` at `3.7V`) |
-| `FORWARD <ms>` | Drive straight for `<ms>` ms with all safety monitors active |
-| `LINE [timeout_ms]` | Drive forward until center IR sensor triggers (default `4000` ms) |
-| `LINEFOLLOW [timeout_ms]` | Autonomous 3-ch IR line following (default `15000` ms) |
-| `ROAM [cycles]` | Autonomous desk companion roam with obstacle/line avoidance (default `3` cycles) |
-| `PET` | Trigger happy pet reaction (blue glow + chirp) |
-| `TEST_TURN [n] [deg]` | Run `n` consecutive turn trials (default `10` × `90°`) and report `±5°` pass rate |
-| `STOP` | Trigger immediate software stop |
+| [main.py](main.py), [src/](src/), [diagram.json](diagram.json) | ESP32 MicroPython controller firmware & Wokwi circuit schematic |
+| [sim/server.py](sim/server.py), [sim/web/](sim/web/) | 3D Three.js visualizer (Direct Input + Wokwi WebSocket bridge) |
+| [robot/desk_companion.urdf](robot/desk_companion.urdf), [scenes/](scenes/) | Robot URDF geometry & YAML test arenas (`desk_roam`, `line_track`, `corridor_test`) |
+| [tests/test_circuit.py](tests/test_circuit.py) | Automated unit tests for circuit, safety stops, battery, and commands |
 
----
-
-## Setup & Running
-
-### 1. First-Time Environment Setup
-Creates the `uv` virtual environment (`.venv`), installs `mpremote`, `pyserial`, `pytest`, `aiohttp`, and `PyYAML`, and downloads the ESP32 MicroPython firmware (`bin/ESP32_GENERIC-20231227-v1.22.0.bin`):
 ```bash
-./install.sh
+./install.sh                                      # 1. Create .venv, install deps, fetch MicroPython bin
+.venv/bin/pytest -q                               # 2. Run automated unit tests
+.venv/bin/python sim/server.py --standalone       # 3. Launch 3D sim standalone at http://localhost:8080
 ```
+*For full Wokwi hardware-in-the-loop:* Start **Wokwi: Start Simulator** in VS Code (`F1`), run `./run_wokwi.sh` (do not click Reload afterward), then run `.venv/bin/python sim/server.py` and open `http://localhost:8080`.
 
-### 2. Running Wokwi + 3D Visualizer (2 Terminals + VS Code)
-> **Why `./run_wokwi.sh` exists:** Unlike the Wokwi web simulator (which auto-bundles Python files into virtual flash), the VS Code Wokwi extension boots only the raw MicroPython firmware binary (`boot.py` only). [run_wokwi.sh](run_wokwi.sh) copies `main.py` and `src/*.py` over `localhost:4000` and triggers a soft reboot (`Ctrl+D`).
-
-1. **VS Code:** Press `F1` → **Wokwi: Start Simulator** and wait ~2–3 s for `>>>`.
-2. **Terminal 1 (Deploy Firmware):**
-   ```bash
-   ./run_wokwi.sh
-   ```
-   *(Do **not** click Reload in Wokwi afterward, as that wipes virtual flash. If `sim/server.py` is already running, stop it with `Ctrl+C` before re-running `./run_wokwi.sh`.)*
-3. **Terminal 2 (3D Visualizer & Bridge):**
-   ```bash
-   .venv/bin/python sim/server.py
-   ```
-   *(Pass `--standalone` for Direct Input mode without Wokwi.)*
-4. **Browser:** Open **`http://localhost:8080`** and see [simulator.md](simulator.md) for all 3D controls, YAML scenes, and URDF/STL instructions.
-
-### 3. Automated Unit Tests
-```bash
-.venv/bin/pytest -q
-```
+## 5. Handoff & Next Steps
+1. **Physical Prototype:** 3D-print the chassis, wire/integrate off-the-shelf electronics, and validate physical durability, battery life, and safety stops.
+2. **Phased Adoption:** **Phase 1** Educator Instruction (staff run full curriculum) → **Phase 2** Pilot (~20 students, 10 robots) → **Phase 3** Full Adoption (200 students, 4 classes), supported by low-cost 3D-printed spare parts and modular curriculum updates.
