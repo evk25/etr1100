@@ -815,10 +815,10 @@ export class StandaloneController {
     }
 
     if (this.state === 'TURN') {
-      const pwm = 0.55;
-      // Positive yaw = CCW = left wheel backward, right wheel forward
-      this.uL = -this.turnSign * pwm;
-      this.uR = this.turnSign * pwm;
+      const pwm = 0.41;
+      // Match main.py convention: positive deg = CW (right: left forward, right reverse)
+      this.uL = this.turnSign * pwm;
+      this.uR = -this.turnSign * pwm;
       const estOmega = Math.abs(this.physics.angularSpeed);
       this.turnRemainingRad -= estOmega * safeDt;
       if (this.turnRemainingRad <= 0.02) {

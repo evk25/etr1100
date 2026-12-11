@@ -28,9 +28,11 @@ class HCSR04:
         self.trigger.value(0)
         try:
             pulse_time = machine.time_pulse_us(self.echo, 1, self.echo_timeout_us)
+            if pulse_time < 0:
+                raise OSError("Out of range")
             return pulse_time
         except OSError as ex:
-            if ex.args[0] == 110:  # 110 = ETIMEDOUT
+            if ex.args and ex.args[0] == 110:  # 110 = ETIMEDOUT
                 raise OSError("Out of range")
             raise ex
 

@@ -16,6 +16,11 @@ Hardware:
 import sys
 from machine import Pin, ADC
 from utime import sleep
+try:
+    from utime import ticks_ms, ticks_diff
+except ImportError:
+    ticks_ms = None
+    ticks_diff = None
 from src.led import RGBLED
 from src.button import Button
 from src.buzzer import Buzzer
@@ -62,8 +67,8 @@ battery_drain_v = 0.0
 
 # --- MOTION & SAFETY CONSTANTS ---
 DEFAULT_DRIVE_DUTY = 700                        # PWM duty (0-1023) for N20 motors
-TURN_DUTY = 650
-MS_PER_90_DEG = 478                             # Calibrated turn duration for 90 deg at 3.7V nominal
+TURN_DUTY = 420                                 # ~41% PWM for smooth, controllable turns
+MS_PER_90_DEG = 778                             # Calibrated turn duration for 90 deg at 3.7V nominal
 MS_PER_DEGREE = MS_PER_90_DEG / 90.0
 LOOP_TICK_MS = 10                               # Sensor polling interval during motion
 DEFAULT_LINE_TIMEOUT_MS = 4000
@@ -149,19 +154,21 @@ def emit_telemetry(force=False):
     if force or changed:
         _last_telemetry_sig = sig
         _telemetry_tick = 0
+        ts_suffix = f" {ticks_ms()}" if ticks_ms is not None else ""
         print(
             f"@T {l_val:.2f} {r_val:.2f} "
             + f"{_rgb_state[0]} {_rgb_state[1]} {_rgb_state[2]} "
-            + f"{_beep_seq} {_robot_state}"
+            + f"{_beep_seq} {_robot_state}{ts_suffix}"
         )
     elif moving:
         _telemetry_tick += 1
         if _telemetry_tick >= 6:
             _telemetry_tick = 0
+            ts_suffix = f" {ticks_ms()}" if ticks_ms is not None else ""
             print(
                 f"@T {l_val:.2f} {r_val:.2f} "
                 + f"{_rgb_state[0]} {_rgb_state[1]} {_rgb_state[2]} "
-                + f"{_beep_seq} {_robot_state}"
+                + f"{_beep_seq} {_robot_state}{ts_suffix}"
             )
 
 
@@ -270,7 +277,7 @@ def alert_fault(reason, detail="", source="ROBOT"):
 
 def read_obstacle_cm():
     """Safely reads ultrasonic distance; returns None if out of range or sensor error."""
-    if _sim_active and _sim_dist_cm is not None:
+    if _sim_active:
         return _sim_dist_cm
     try:
         return ultrasonic.distance_cm()
@@ -324,11 +331,14 @@ def process_live_serial():
             apply_sim_frame(parts)
             continue
         cmd = parts[0].upper()
-        if cmd in ("STOP", "ESTOP"):
+        if cmd in ("STOP", "ESTOP", "RESET"):
             if cmd == "ESTOP":
                 emergency_stop = True
                 stop_motors()
-            return "ESTOP" if cmd == "ESTOP" else "STOP"
+            elif cmd == "RESET" and estop_pin.value() != 0:
+                emergency_stop = False
+                stop_motors()
+            return cmd
         if cmd == "PET":
             return "PET"
         if cmd == "CHARGE":
@@ -360,8 +370,14 @@ def turn_degrees(target_deg, duty=TURN_DUTY):
         alert_fault("LOW BATT", f"{batt_v}V ({pct}%)", source="ROBOT")
         return ("LOW_BATT", 0.0, 0)
 
-    target_ms = int(round(abs(target_deg) * MS_PER_DEGREE))
+    # Compensate open-loop turn duration for live 1S LiPo voltage (nominal 3.7V, deadband 1.2V)
+    v_scale = max(0.25, (batt_v - 1.2) / (3.7 - 1.2))
+    target_ms = int(round((abs(target_deg) * MS_PER_DEGREE) / v_scale))
     if target_ms <= 0:
+        if not _roam_active:
+            set_led(0, 1, 0)
+            _robot_state = "READY"
+            emit_telemetry()
         return ("REACHED", 0.0, 0)
 
     direction_right = target_deg >= 0
@@ -373,40 +389,56 @@ def turn_degrees(target_deg, duty=TURN_DUTY):
     else:
         set_motors(-duty, duty)
 
+    start_ms = ticks_ms() if ticks_ms is not None else None
     elapsed_ms = 0
     tick = 0
     while elapsed_ms < target_ms:
         serial_ev = process_live_serial()
-        if serial_ev in ("STOP", "ESTOP"):
+        if serial_ev in ("STOP", "ESTOP", "RESET"):
+            if serial_ev == "RESET":
+                stop_motors()
+                set_led(0, 1, 0)
+                _robot_state = "READY"
+                emit_telemetry(force=True)
+                achieved = ((elapsed_ms * v_scale) / MS_PER_DEGREE) * (1 if direction_right else -1)
+                return ("STOPPED", round(achieved, 2), elapsed_ms)
             reason = "E-STOP" if serial_ev == "ESTOP" else "CMD STOP"
             src = "ROBOT" if serial_ev == "ESTOP" else "PROGRAM"
             alert_fault(reason, "Emergency Stop" if serial_ev == "ESTOP" else "Software Stop", source=src)
-            achieved = (elapsed_ms / MS_PER_DEGREE) * (1 if direction_right else -1)
+            achieved = ((elapsed_ms * v_scale) / MS_PER_DEGREE) * (1 if direction_right else -1)
             return ("ESTOP" if serial_ev == "ESTOP" else "STOPPED", round(achieved, 2), elapsed_ms)
         if serial_ev == "PET" or touch_pin.value() == 0:
             react_to_pet()
-            achieved = (elapsed_ms / MS_PER_DEGREE) * (1 if direction_right else -1)
+            achieved = ((elapsed_ms * v_scale) / MS_PER_DEGREE) * (1 if direction_right else -1)
             return ("PETTED", round(achieved, 2), elapsed_ms)
 
         fault = check_safety_monitors(tick, check_obstacle=False)
         if fault is not None:
             status, detail = fault
             alert_fault(status, detail, source="ROBOT")
-            achieved = (elapsed_ms / MS_PER_DEGREE) * (1 if direction_right else -1)
+            achieved = ((elapsed_ms * v_scale) / MS_PER_DEGREE) * (1 if direction_right else -1)
             return (status, round(achieved, 2), elapsed_ms)
 
         emit_telemetry()
-        sleep(LOOP_TICK_MS / 1000.0)
-        elapsed_ms += LOOP_TICK_MS
+        rem_ms = target_ms - elapsed_ms
+        step_ms = LOOP_TICK_MS if rem_ms > LOOP_TICK_MS else rem_ms
+        sleep(step_ms / 1000.0)
+        if start_ms is not None:
+            new_elapsed = ticks_diff(ticks_ms(), start_ms)
+            dt_ms = max(0, new_elapsed - elapsed_ms)
+            elapsed_ms = new_elapsed
+        else:
+            dt_ms = step_ms
+            elapsed_ms += step_ms
         tick += 1
-        drain_battery(LOOP_TICK_MS)
+        drain_battery(dt_ms)
 
     stop_motors()
     if not _roam_active:
         set_led(0, 1, 0)
         _robot_state = "READY"
     emit_telemetry()
-    achieved = (elapsed_ms / MS_PER_DEGREE) * (1 if direction_right else -1)
+    achieved = ((elapsed_ms * v_scale) / MS_PER_DEGREE) * (1 if direction_right else -1)
     my_buzz.beep_once()
     print(f"[DONE] TURN REACHED | target={target_deg:.1f} actual={achieved:.2f} elapsed={elapsed_ms}ms")
     return ("REACHED", round(achieved, 2), elapsed_ms)
@@ -430,18 +462,32 @@ def move_forward(duration_ms=DEFAULT_LINE_TIMEOUT_MS, duty=DEFAULT_DRIVE_DUTY, s
         alert_fault("LOW BATT", f"{batt_v}V ({pct}%)", source="ROBOT")
         return ("LOW_BATT", 0)
 
+    if duration_ms <= 0:
+        if not _roam_active:
+            set_led(0, 1, 0)
+            _robot_state = "READY"
+            emit_telemetry()
+        return ("COMPLETED", 0)
+
     my_buzz.beep_once()
     print(f"[RUN] FORWARD {duration_ms}ms duty={duty} stop_on_line={stop_on_line} | {format_battery_report()}")
 
     set_motors(duty, duty)
 
+    start_ms = ticks_ms() if ticks_ms is not None else None
     elapsed_ms = 0
     tick = 0
     status = "COMPLETED"
 
     while elapsed_ms < duration_ms:
         serial_ev = process_live_serial()
-        if serial_ev in ("STOP", "ESTOP"):
+        if serial_ev in ("STOP", "ESTOP", "RESET"):
+            if serial_ev == "RESET":
+                stop_motors()
+                set_led(0, 1, 0)
+                _robot_state = "READY"
+                emit_telemetry(force=True)
+                return ("STOPPED", elapsed_ms)
             reason = "E-STOP" if serial_ev == "ESTOP" else "CMD STOP"
             src = "ROBOT" if serial_ev == "ESTOP" else "PROGRAM"
             alert_fault(reason, "Emergency Stop" if serial_ev == "ESTOP" else "Software Stop", source=src)
@@ -465,15 +511,26 @@ def move_forward(duration_ms=DEFAULT_LINE_TIMEOUT_MS, duty=DEFAULT_DRIVE_DUTY, s
             break
 
         emit_telemetry()
-        sleep(LOOP_TICK_MS / 1000.0)
-        elapsed_ms += LOOP_TICK_MS
+        rem_ms = duration_ms - elapsed_ms
+        step_ms = LOOP_TICK_MS if rem_ms > LOOP_TICK_MS else rem_ms
+        sleep(step_ms / 1000.0)
+        if start_ms is not None:
+            new_elapsed = ticks_diff(ticks_ms(), start_ms)
+            dt_ms = max(0, new_elapsed - elapsed_ms)
+            elapsed_ms = new_elapsed
+        else:
+            dt_ms = step_ms
+            elapsed_ms += step_ms
         tick += 1
-        drain_battery(LOOP_TICK_MS)
+        drain_battery(dt_ms)
 
     stop_motors()
     if stop_on_line and status != "REACHED":
         status = "NO_LINE"
-        alert_fault("NO LINE", f"Ran {elapsed_ms}ms", source="PROGRAM")
+        if not _roam_active:
+            alert_fault("NO LINE", f"Ran {elapsed_ms}ms", source="PROGRAM")
+        else:
+            emit_telemetry()
     else:
         if not _roam_active:
             set_led(0, 1, 0)
@@ -507,6 +564,7 @@ def line_follow(timeout_ms=15000, base_duty=440):
     my_buzz.beep_once()
     print(f"[RUN] LINEFOLLOW {timeout_ms}ms base_duty={base_duty} | {format_battery_report()}")
 
+    start_ms = ticks_ms() if ticks_ms is not None else None
     elapsed_ms = 0
     tick = 0
     lost_ms = 0
@@ -514,7 +572,13 @@ def line_follow(timeout_ms=15000, base_duty=440):
 
     while elapsed_ms < timeout_ms:
         serial_ev = process_live_serial()
-        if serial_ev in ("STOP", "ESTOP"):
+        if serial_ev in ("STOP", "ESTOP", "RESET"):
+            if serial_ev == "RESET":
+                stop_motors()
+                set_led(0, 1, 0)
+                _robot_state = "READY"
+                emit_telemetry(force=True)
+                return ("STOPPED", elapsed_ms)
             reason = "E-STOP" if serial_ev == "ESTOP" else "CMD STOP"
             src = "ROBOT" if serial_ev == "ESTOP" else "PROGRAM"
             alert_fault(reason, "Emergency Stop" if serial_ev == "ESTOP" else "Software Stop", source=src)
@@ -535,6 +599,7 @@ def line_follow(timeout_ms=15000, base_duty=440):
 
         l_ir, c_ir, r_ir = line_array.read()
         pattern = (l_ir, c_ir, r_ir)
+        line_lost_this_tick = False
 
         if pattern == (0, 1, 0):
             left_d, right_d = base_duty, base_duty
@@ -559,7 +624,7 @@ def line_follow(timeout_ms=15000, base_duty=440):
             left_d, right_d = int(base_duty * 0.65), int(base_duty * 0.65)
             lost_ms = 0
         else:
-            lost_ms += LOOP_TICK_MS
+            line_lost_this_tick = True
             if lost_ms > 2500:
                 alert_fault("NO LINE", f"Lost line >2500ms (elapsed={elapsed_ms}ms)", source="PROGRAM")
                 return ("NO_LINE", elapsed_ms)
@@ -570,10 +635,20 @@ def line_follow(timeout_ms=15000, base_duty=440):
 
         set_motors(left_d, right_d)
         emit_telemetry()
-        sleep(LOOP_TICK_MS / 1000.0)
-        elapsed_ms += LOOP_TICK_MS
+        rem_ms = timeout_ms - elapsed_ms
+        step_ms = LOOP_TICK_MS if rem_ms > LOOP_TICK_MS else rem_ms
+        sleep(step_ms / 1000.0)
+        if start_ms is not None:
+            new_elapsed = ticks_diff(ticks_ms(), start_ms)
+            dt_ms = max(0, new_elapsed - elapsed_ms)
+            elapsed_ms = new_elapsed
+        else:
+            dt_ms = step_ms
+            elapsed_ms += step_ms
+        if line_lost_this_tick:
+            lost_ms += dt_ms
         tick += 1
-        drain_battery(LOOP_TICK_MS)
+        drain_battery(dt_ms)
 
     stop_motors()
     set_led(0, 1, 0)
@@ -601,10 +676,14 @@ def roam(cycles=3, chunk_ms=1000):
                 return status
             if status in ("OBSTACLE", "REACHED"):
                 print(f"[COMPANION] {status} detected -> turning 90 deg to avoid.")
+                _robot_state = "ROAM"
+                set_led(1, 1, 0)
                 turn_status, _, _ = turn_degrees(90.0)
                 if turn_status != "REACHED":
                     return turn_status
             else:
+                _robot_state = "ROAM"
+                set_led(1, 1, 0)
                 turn_status, _, _ = turn_degrees(45.0)
                 if turn_status != "REACHED":
                     return turn_status
@@ -628,8 +707,8 @@ def run_turn_validation(trials=10, target_deg=90.0):
         if ok:
             passed += 1
         print(f"  Trial {i}/{trials}: status={status} measured={measured:.2f} err={err:.2f} -> {'PASS' if ok else 'FAIL'}")
-        if status in ("ESTOP", "LOW_BATT"):
-            print("[TEST] Aborted due to safety/hardware fault.")
+        if status != "REACHED":
+            print(f"[TEST] Aborted ({status}).")
             break
         sleep(0.3)
     print(f"[TEST] Result: {passed}/{trials} turns within +/-5 deg")
@@ -695,8 +774,11 @@ def handle_command(raw_line):
         else:
             roam(cycles=2)
     elif cmd == "ROAM":
-        cycles = int(parts[1]) if len(parts) > 1 else 3
-        roam(cycles=cycles)
+        try:
+            cycles = int(parts[1]) if len(parts) > 1 else 3
+            roam(cycles=cycles)
+        except ValueError:
+            print("[FAULT][PROGRAM] INVALID CMD: cycles must be an integer")
     elif cmd == "TURN":
         if len(parts) < 2:
             print("[FAULT][PROGRAM] INVALID CMD: Usage TURN <degrees>")
@@ -716,8 +798,11 @@ def handle_command(raw_line):
         except ValueError:
             print("[FAULT][PROGRAM] INVALID CMD: ms must be an integer")
     elif cmd == "LINE":
-        ms = int(parts[1]) if len(parts) > 1 else DEFAULT_LINE_TIMEOUT_MS
-        move_forward(duration_ms=ms, stop_on_line=True)
+        try:
+            ms = int(parts[1]) if len(parts) > 1 else DEFAULT_LINE_TIMEOUT_MS
+            move_forward(duration_ms=ms, stop_on_line=True)
+        except ValueError:
+            print("[FAULT][PROGRAM] INVALID CMD: timeout_ms must be an integer")
     elif cmd == "LINEFOLLOW":
         try:
             ms = int(parts[1]) if len(parts) > 1 else 15000
@@ -725,9 +810,12 @@ def handle_command(raw_line):
         except ValueError:
             print("[FAULT][PROGRAM] INVALID CMD: timeout_ms must be an integer")
     elif cmd == "TEST_TURN":
-        n = int(parts[1]) if len(parts) > 1 else 10
-        deg = float(parts[2]) if len(parts) > 2 else 90.0
-        run_turn_validation(trials=n, target_deg=deg)
+        try:
+            n = int(parts[1]) if len(parts) > 1 else 10
+            deg = float(parts[2]) if len(parts) > 2 else 90.0
+            run_turn_validation(trials=n, target_deg=deg)
+        except ValueError:
+            print("[FAULT][PROGRAM] INVALID CMD: Usage TEST_TURN [trials] [degrees]")
     elif cmd == "STOP":
         alert_fault("CMD STOP", "Software Stop", source="PROGRAM")
     elif cmd == "ESTOP":
@@ -807,6 +895,8 @@ while True:
         alert_fault("LOW BATT", f"{batt_v}V ({pct}%)", source="ROBOT")
         for _ in range(100):
             cmd_line = poll_serial_command()
+            if read_battery()[2] == "OK":
+                break
             if cmd_line is not None:
                 stripped = cmd_line.strip()
                 if stripped.startswith("@S"):
@@ -819,11 +909,30 @@ while True:
             sleep(0.02)
         continue
 
+    estop_alerted = False
     while True:
         if emergency_stop or estop_pin.value() == 0:
-            alert_fault("E-STOP HELD", "Release E-Stop", source="ROBOT")
-            sleep(1)
-            break
+            stop_motors()
+            if not estop_alerted:
+                alert_fault("E-STOP HELD", "Release E-Stop or send RESET", source="ROBOT")
+                estop_alerted = True
+            # Still poll serial so RESET / STATUS / HELP can clear E-STOP
+            for _ in range(16):
+                cmd_line = poll_serial_command()
+                if cmd_line is None:
+                    break
+                stripped = cmd_line.strip()
+                if not stripped:
+                    continue
+                handle_command(cmd_line)
+                if not emergency_stop and estop_pin.value() != 0:
+                    estop_alerted = False
+                    break
+            if not emergency_stop and estop_pin.value() != 0:
+                break
+            sleep(0.05)
+            continue
+        estop_alerted = False
 
         if touch_pin.value() == 0:
             react_to_pet()

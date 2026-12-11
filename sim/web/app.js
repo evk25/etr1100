@@ -661,7 +661,20 @@ let remoteCmdL = 0;
 let remoteCmdR = 0;
 let remoteRgb = [0, 1, 0];
 let remoteState = 'READY';
-let lastBeepSeq = null;
+let lastRemoteBeepSeq = null;
+let lastStandaloneBeepSeq = null;
+
+function resetRemoteState() {
+  remoteCmdL = 0;
+  remoteCmdR = 0;
+  remoteRgb = [0, 1, 0];
+  remoteState = 'READY';
+  lastRemoteBeepSeq = null;
+  hasRemoteSimClock = false;
+  lastRemoteSimMs = null;
+  simConsumedSinceLastT = 0;
+  simDebtS = 0;
+}
 
 function appendLog(text, kind = 'rx') {
   const line = document.createElement('div');
@@ -700,9 +713,16 @@ function updateConnectionUI() {
 
 function setMode(nextMode, explicit = false) {
   mode = nextMode;
-  if (explicit) userForcedMode = true;
+  if (explicit) {
+    userForcedMode = true;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'set_mode', mode: nextMode }));
+    }
+  }
+  resetRemoteState();
   if (mode === 'standalone') {
     standalone.clearKeys();
+    lastStandaloneBeepSeq = standalone.beepSeq;
   }
   updateConnectionUI();
 }
@@ -737,6 +757,7 @@ function connectWS() {
   ws.addEventListener('close', () => {
     wsConnected = false;
     bridgeConnected = false;
+    resetRemoteState();
     updateConnectionUI();
     wsReconnectTimer = setTimeout(connectWS, 1800);
   });
@@ -762,8 +783,15 @@ function connectWS() {
       if (nextBridge !== bridgeConnected) {
         bridgeConnected = nextBridge;
         appendLog(bridgeConnected ? 'Wokwi RFC2217 bridge connected' : 'Wokwi bridge disconnected');
-        if (bridgeConnected && !userForcedMode) {
+        if (!bridgeConnected) {
+          resetRemoteState();
+        } else if (!userForcedMode) {
           mode = 'wokwi';
+        }
+      }
+      if (!userForcedMode && (msg.mode === 'wokwi' || msg.mode === 'standalone')) {
+        if (msg.mode === 'standalone') {
+          mode = 'standalone';
         }
       }
       updateConnectionUI();
@@ -771,7 +799,43 @@ function connectWS() {
     }
 
     if (msg.type === 'telemetry') {
+      if (mode !== 'wokwi') return;
       const t = msg.data || msg;
+      const nowPerf = performance.now();
+
+      // Reconcile ESP32 simulated clock with browser physics so Wokwi emulation speed
+      // never causes timed maneuvers (like TURN 90) to overshoot or undershoot.
+      if (t.sim_ms !== undefined && Number.isFinite(Number(t.sim_ms))) {
+        const simMs = Number(t.sim_ms);
+        if (lastRemoteSimMs !== null) {
+          let dSimMs = simMs - lastRemoteSimMs;
+          if (dSimMs < 0) dSimMs = 0; // handle reboot/wrap cleanly
+          const dSimS = Math.min(0.5, dSimMs / 1000);
+          const dWallS = Math.max(0.005, (nowPerf - lastRemoteWallMs) / 1000);
+
+          if (dSimS > 0.005 && (remoteCmdL !== 0 || remoteCmdR !== 0)) {
+            const ratio = Math.max(0.1, Math.min(1.5, dSimS / dWallS));
+            simTimeScale = simTimeScale * 0.7 + ratio * 0.3;
+          }
+
+          if (remoteCmdL !== 0 || remoteCmdR !== 0) {
+            let remS = dSimS - simConsumedSinceLastT - simDebtS;
+            if (remS > 0) {
+              stepPhysicsSubdivided(remoteCmdL, remoteCmdR, remS);
+              simDebtS = 0;
+            } else {
+              simDebtS = Math.min(0.1, -remS);
+            }
+          } else {
+            simDebtS = 0;
+          }
+        }
+        lastRemoteSimMs = simMs;
+        lastRemoteWallMs = nowPerf;
+        simConsumedSinceLastT = 0;
+        hasRemoteSimClock = true;
+      }
+
       if (t.l !== undefined) remoteCmdL = Number(t.l) || 0;
       if (t.r !== undefined) remoteCmdR = Number(t.r) || 0;
       if (Array.isArray(t.rgb) && t.rgb.length >= 3) {
@@ -780,13 +844,13 @@ function connectWS() {
       if (t.state) remoteState = String(t.state).toUpperCase();
       if (t.beep_seq !== undefined) {
         const seq = Number(t.beep_seq);
-        if (lastBeepSeq !== null && seq !== lastBeepSeq) {
+        if (lastRemoteBeepSeq !== null && seq !== lastRemoteBeepSeq) {
           const beepKind =
             t.beep_type ||
             (remoteState === 'PET' ? 'pet' : remoteState === 'FAULT' ? 'error' : 'default');
           playBeep(beepKind);
         }
-        lastBeepSeq = seq;
+        lastRemoteBeepSeq = seq;
       }
       return;
     }
@@ -804,6 +868,10 @@ function dispatchCommand(cmdStr) {
   unlockAudio();
 
   if (mode === 'wokwi') {
+    if (clean.toUpperCase() === 'CHARGE') {
+      physics.chargeBattery(BATT_FULL);
+      el.battSlider.value = BATT_FULL.toFixed(2);
+    }
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'cmd', cmd: clean }));
       appendLog(`> ${clean}`, 'tx');
@@ -853,10 +921,12 @@ async function loadSceneByFile(file) {
 
 async function initScenes() {
   let list = [];
+  let defaultFile = null;
   try {
     const res = await fetch('/api/scenes');
     if (res.ok) {
       const raw = await res.json();
+      if (raw && typeof raw.default === 'string') defaultFile = raw.default;
       const arr = Array.isArray(raw) ? raw : raw.scenes || [];
       list = arr.map((item) =>
         typeof item === 'string'
@@ -885,7 +955,10 @@ async function initScenes() {
     opt.textContent = item.label;
     el.sceneSelect.appendChild(opt);
   }
-  await loadSceneByFile(list[0].file);
+  const initialFile =
+    defaultFile && list.some((item) => item.file === defaultFile) ? defaultFile : list[0].file;
+  el.sceneSelect.value = initialFile;
+  await loadSceneByFile(initialFile);
 }
 
 // ---------------------------------------------------------------------------
@@ -1140,8 +1213,7 @@ el.resetBtn.addEventListener('click', () => {
   if (mode === 'standalone') {
     standalone.handleCommand('RESET');
   } else {
-    remoteCmdL = 0;
-    remoteCmdR = 0;
+    resetRemoteState();
     dispatchCommand('RESET');
   }
   appendLog('Robot reset to start pose');
@@ -1205,6 +1277,8 @@ function triggerEstop() {
     remoteCmdR = 0;
     remoteState = 'FAULT';
     remoteRgb = [1, 0, 0];
+    simConsumedSinceLastT = 0;
+    simDebtS = 0;
   }
   dispatchCommand('ESTOP');
 }
@@ -1297,6 +1371,22 @@ function updateTelemetryUI(stateName) {
 // ---------------------------------------------------------------------------
 let lastTime = performance.now();
 let lastUiUpdateMs = 0;
+let hasRemoteSimClock = false;
+let lastRemoteSimMs = null;
+let lastRemoteWallMs = 0;
+let simTimeScale = 0.5;
+let simConsumedSinceLastT = 0;
+let simDebtS = 0;
+const MAX_SIM_LOOKAHEAD_S = 0.055;
+
+function stepPhysicsSubdivided(uL, uR, totalDt) {
+  let rem = totalDt;
+  while (rem > 1e-5) {
+    const h = Math.min(0.02, rem);
+    physics.step(uL, uR, h);
+    rem -= h;
+  }
+}
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -1312,12 +1402,27 @@ function animate(now) {
     activeState = standalone.state;
     activeRgb = standalone.rgb;
 
-    if (lastBeepSeq !== null && standalone.beepSeq !== lastBeepSeq) {
+    if (lastStandaloneBeepSeq !== null && standalone.beepSeq !== lastStandaloneBeepSeq) {
       playBeep(standalone.beepType);
     }
-    lastBeepSeq = standalone.beepSeq;
+    lastStandaloneBeepSeq = standalone.beepSeq;
   } else {
-    physics.step(remoteCmdL, remoteCmdR, dt);
+    if (hasRemoteSimClock && (remoteCmdL !== 0 || remoteCmdR !== 0)) {
+      const scaledDt = dt * simTimeScale;
+      const avail = Math.max(0, MAX_SIM_LOOKAHEAD_S - simConsumedSinceLastT);
+      let stepDt = Math.min(scaledDt, avail);
+      if (simDebtS > 0) {
+        const paid = Math.min(simDebtS, stepDt);
+        simDebtS -= paid;
+        stepDt -= paid;
+      }
+      if (stepDt > 0) {
+        physics.step(remoteCmdL, remoteCmdR, stepDt);
+        simConsumedSinceLastT += stepDt;
+      }
+    } else {
+      physics.step(remoteCmdL, remoteCmdR, dt);
+    }
     activeState = remoteState;
     activeRgb = remoteRgb;
   }

@@ -70,8 +70,14 @@ def parse_telemetry_line(line: str) -> dict[str, Any] | None:
         return None
     if not (math.isfinite(l_norm) and math.isfinite(r_norm)):
         return None
-    state = " ".join(parts[7:])
-    return {
+    state = parts[7]
+    sim_ms: int | None = None
+    if len(parts) >= 9:
+        try:
+            sim_ms = int(parts[8])
+        except ValueError:
+            state = " ".join(parts[7:])
+    payload: dict[str, Any] = {
         "type": "telemetry",
         "l": l_norm,
         "r": r_norm,
@@ -79,6 +85,9 @@ def parse_telemetry_line(line: str) -> dict[str, Any] | None:
         "beep_seq": beep_seq,
         "state": state,
     }
+    if sim_ms is not None:
+        payload["sim_ms"] = sim_ms
+    return payload
 
 
 def format_sensor_line(msg: dict[str, Any]) -> str | None:
@@ -300,7 +309,15 @@ class WokwiBridge:
             self.firmware_ready = True
             self._schedule_broadcast(telemetry)
         else:
-            if "Desk Companion Robot" in line or line.startswith("STATUS |") or line.startswith("[RUN]"):
+            if (
+                "Desk Companion Robot" in line
+                or line.startswith("STATUS |")
+                or line.startswith("BATT:")
+                or line.startswith("[RUN]")
+                or line.startswith("[DONE]")
+                or line.startswith("[INFO]")
+                or line.startswith("[FAULT]")
+            ):
                 self.firmware_ready = True
             self._schedule_broadcast({"type": "log", "text": line})
 
@@ -346,6 +363,7 @@ class WokwiBridge:
                     self.wokwi_url,
                     baudrate=SERIAL_BAUDRATE,
                     timeout=SERIAL_TIMEOUT_S,
+                    write_timeout=0.5,
                 )
                 with self._ser_lock:
                     self._ser = ser
