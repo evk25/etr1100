@@ -1,7 +1,7 @@
 # Case 2: A Reliable Robot Controller — Handoff README
 
 **ETR 1100 Innovation Track (B26) — Team 2** | Evan Kaba, Marko Jovanovic, Logan Holloway, Gianna Mattia  
-**Live 3D Demo:** [evankaba.com/projects/etr1100](https://evankaba.com/projects/etr1100) | **Deep Docs:** [ARCH.md](ARCH.md) · [simulator.md](simulator.md) · [education.md](education.md)
+**Live 3D Demo:** [evankaba.com/etr1100](https://evankaba.com/etr1100/) | **Deep Docs:** [ARCH.md](ARCH.md) · [simulator.md](simulator.md) · [education.md](education.md)
 
 ---
 
