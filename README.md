@@ -38,3 +38,6 @@
 ## 5. Handoff & Next Steps
 1. **Physical Prototype:** 3D-print the chassis, wire/integrate off-the-shelf electronics, and validate physical durability, battery life, and safety stops.
 2. **Phased Adoption:** **Phase 1** Educator Instruction (staff run full curriculum) → **Phase 2** Pilot (~20 students, 10 robots) → **Phase 3** Full Adoption (200 students, 4 classes), supported by low-cost 3D-printed spare parts and modular curriculum updates.
+
+---
+**AI Disclosure:** Applied AI coding assistants (Claude / Gemini / Antigravity) were used to assist with MicroPython firmware scaffolding, Three.js 3D simulator development, debugging, unit testing, and documentation drafting. All engineering architecture decisions, hardware/BOM selections, validation tests, and final code were reviewed, verified, and understood by Team 2.
